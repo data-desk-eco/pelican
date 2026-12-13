@@ -19,7 +19,7 @@ cp "$icons/icon_32x32@2x.png" "$resources/PelicanMono.png"
 rsvg-convert -w 36 app/Menu.svg > "$resources/Menu.png"
 cp engine/guide.txt "$resources/"
 ln -sf Pelican.app/Contents/MacOS/Pelican dist/pelican
-version=1.0.0
+version=0.1.0
 python3 - "$app" "$version" <<'PY'
 from pathlib import Path
 import plistlib, sys
