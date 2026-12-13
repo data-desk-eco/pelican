@@ -19,6 +19,19 @@ The run used the lab’s abliterated 2.25 bpw Sushi pack. The recommended stock 
 
 [Every point](run.csv) has its verdict and scores. [A sheet of 64 outlines](sheet.jpg) shows a sample taken in hash order across types and countries. `make benchmarks/run.csv` repeats the scoring from the [saved outlines](run.parquet) and the public archive.
 
+### Larger outlines and the starting width
+
+The judge accepted 80% of the outlines below 1 ha, 73% from 1 ha to 3 ha, 50% from 3 ha to 10 ha and 29% (36 of 126) at 10 ha or more. From 3 ha to 30 ha, too large was the most frequent fault.
+
+We drew the 387 points of the seven other types again with the starting width of the picture halved. The same judge examined the new outlines.
+
+| Starting width | Drawn | Accepted | Too large | Too small |
+|---|---:|---:|---:|---:|
+| Released | 214 | 76 | 49 | 44 |
+| Halved | 208 | 101 | 23 | 44 |
+
+The median outline fell from 6.8 ha to 3.2 ha. The judge accepted 51 points at both widths, 25 at the released width only and 50 at the halved width only. Pelican declined at 133 points at both widths, so the width does not explain the declines. We did not repeat a run at one width, so the variation between two identical runs is not known. The runner still uses the released widths. [Each point](half.csv) has its verdict at the halved width.
+
 ## What changed with fine-tuning
 
 We scored [32 separate development crops](base.csv) with no teaching examples at inference. The base model and first-phase checkpoints used BF16 on Modal and the same contour fitting. An unusable drawing scores zero.

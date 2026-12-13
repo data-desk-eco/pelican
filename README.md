@@ -106,7 +106,9 @@ refused as too large. Pelican drew 694 outlines there. The median one covered
 These points were selected because SAM had failed at them or had not drawn, so
 the figures do not compare the two models on equal terms. A reasoning model is
 also slower, and Pelican does worse on large sites: the judge accepted 6 of 44
-coal mines. [Benchmarks and limitations](benchmarks/) has the full results and
+coal mines. A narrower starting picture helped at the larger facility types:
+the judge then accepted 101 outlines at 387 points, up from 76.
+[Benchmarks and limitations](benchmarks/) has the full results and
 a [sheet of 64 outlines](benchmarks/sheet.jpg).
 
 Imagery © Esri and its providers. Map data © [OpenStreetMap
