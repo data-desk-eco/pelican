@@ -71,6 +71,14 @@ the SVG path and the fitted vertices. `batch` takes a CSV with the columns
 `id,kind,lat,lon`, retrieves Esri World Imagery for each point and writes
 GeoParquet with a review status for each site.
 
+The training labels cover 21 facility types: cement plant, chemical plant,
+coal mine, coal terminal, coke plant, compressor station, field station, gas
+storage, gas terminal, landfill, LNG terminal, oil gas facility, oil terminal,
+power plant, processing plant, pump station, refinery, spoil heap, steel
+plant, wastewater plant and well pad. Other sites carry the generic label
+`industrial site`. `batch` accepts the nine types that have a starting width
+in [run.py](engine/run.py).
+
 Treat the polygons as proposals for review. Adjacent facilities, outdated
 imagery and inaccurate coordinates all cause errors. A polygon does not
 establish who owns the land.
