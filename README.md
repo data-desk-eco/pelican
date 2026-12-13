@@ -1,13 +1,3 @@
----
-library_name: peft
-base_model: Qwen/Qwen4-35B-A3B
-tags:
-- image-text-to-text
-- geospatial
-- lora
-- remote-sensing
----
-
 # Pelican
 
 *A fine-tune of Qwen4-35B-A3B for mapping industrial facilities from satellite imagery.*
