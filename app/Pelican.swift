@@ -1116,7 +1116,7 @@ struct Panel: View {
             }
             if !runner.status.isEmpty { Text(runner.status).font(.callout) }
             HStack {
-                TextField("Latitude, longitude", text: $runner.place)
+                TextField("lat, lon", text: $runner.place)
                     .onSubmit(runner.one)
                 Picker("", selection: $runner.kind) {
                     ForEach(size.keys.sorted(), id: \.self) {
