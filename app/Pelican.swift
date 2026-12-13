@@ -1126,7 +1126,7 @@ struct Panel: View {
                 Button("Draw", action: runner.one)
             }.disabled(runner.job != nil || !runner.connected)
             HStack {
-                Button(runner.job == nil ? "Run CSV…" : "Stop") {
+                Button(runner.job == nil ? "Load CSV" : "Stop") {
                     runner.job.map { $0.cancel() } ?? runner.bulk()
                 }
                 Button(runner.server != nil ? "Stop server"
