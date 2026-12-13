@@ -1,3 +1,13 @@
+---
+library_name: peft
+base_model: Qwen/Qwen4-35B-A3B
+pipeline_tag: image-text-to-text
+tags:
+- lora
+- geospatial
+- remote-sensing
+---
+
 # Pelican
 
 Pelican is a [LoRA
@@ -93,9 +103,9 @@ larger complex, SAM can take in the whole industrial area.
 
 ![Kenai LNG terminal. SAM 3 follows industrial land across the road. Pelican isolates the terminal.](benchmarks/kenai.jpg)
 
-**Kenai LNG terminal, Alaska.** White marks the reference, orange SAM 3 and
-cyan Pelican. SAM 3 follows the industrial land across the road. Pelican stays
-on the waterfront, but it also misses part of the terminal.
+***Kenai LNG terminal, Alaska.*** *White marks the reference, orange SAM 3
+and cyan Pelican. SAM 3 follows the industrial land across the road. Pelican
+stays on the waterfront, but it also misses part of the terminal.*
 
 We ran Pelican on 2,331 catalogue points that had no boundary in the archive.
 It drew 1,617 outlines and declined 714 times. A Claude Opus 5.5 judge accepted
@@ -103,13 +113,10 @@ It drew 1,617 outlines and declined 714 times. A Claude Opus 5.5 judge accepted
 refused as too large. Pelican drew 694 outlines there. The median one covered
 28% of the area of SAM's, and the judge accepted 415.
 
-These points were selected because SAM had failed at them or had not drawn, so
-the figures do not compare the two models on equal terms. A reasoning model is
-also slower, and Pelican does worse on large sites: the judge accepted 6 of 44
-coal mines. A narrower starting picture helped at the larger facility types:
-the judge then accepted 101 outlines at 387 points, up from 76.
-[Benchmarks and limitations](benchmarks/) has the full results and
-a [sheet of 64 outlines](benchmarks/sheet.jpg).
+SAM had failed or had not drawn at these points, so the figures do not compare
+the two models on equal terms. Pelican is also slower, and it does worse on
+large sites. [Benchmarks and limitations](benchmarks/) has the full results
+and a [sheet of 64 outlines](benchmarks/sheet.jpg).
 
 Imagery © Esri and its providers. Map data © [OpenStreetMap
 contributors](https://www.openstreetmap.org/copyright).
