@@ -1147,7 +1147,9 @@ struct Panel: View {
                 Button("Quit") { NSApp.terminate(nil) }
                     .disabled(runner.job != nil || runner.server != nil)
             }.buttonStyle(.link)
-        }.padding(16).frame(minWidth: 352, maxWidth: popover ? 352 : .infinity,
+        }.padding(16).frame(minWidth: popover ? 352 : 400,
+                                maxWidth: popover ? 352 : .infinity,
+                                minHeight: popover ? nil : 650,
                                 maxHeight: popover ? nil : .infinity,
                                 alignment: .top)
             .task {
