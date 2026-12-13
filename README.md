@@ -60,8 +60,8 @@ The runner checks the path, adjusts its edges to nearby lines in the photograph 
 
 | Platform | Repository |
 |---|---|
-| GitHub | `data-desk/pelican` |
-| Hugging Face | `data-desk/Pelican-Qwen4-35B-A3B` |
+| GitHub | [data-desk-eco/pelican](https://github.com/data-desk-eco/pelican) |
+| Hugging Face (planned) | `data-desk/Pelican-Qwen4-35B-A3B` |
 
 The weights are a LoRA adapter for `Qwen/Qwen4-35B-A3B`. Use Git LFS to retrieve the weights. On Apple silicon, install the Swift toolchain, Rust, librsvg and uv. Build the menu bar app and CLI together.
 
