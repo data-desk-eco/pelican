@@ -1,0 +1,67 @@
+<!doctype html><meta charset="utf-8"><title>Pelican · Phase 3 review</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+body{margin:0;background:#132431;color:#f7f9fb;font:15px/1.5 system-ui}
+main{display:grid;grid-template-columns:310px auto;height:100vh}
+aside{padding:20px;overflow:auto}h2{margin:0 0 16px}small{color:#b6c8d4}
+button,select{background:#294053;color:white;border:none;border-radius:6px;padding:8px;cursor:pointer;margin:3px 0}
+select{width:100%}button:hover{background:#40647f}
+#map{background:#182f40}#sources{overflow-wrap:anywhere}hr{border:0;border-top:1px solid #3b5262}
+</style>
+<main><aside><h2>Pelican · Phase 3</h2>
+<select id="filter"><option value="pilot">Six pilot pairs</option><option value="different">Nearby sites</option><option value="same">Same site</option><option value="train">Training candidates</option></select>
+<select id="pick"></select><button id="back">← Previous</button> <button id="next">Next →</button>
+<p id="details"></p><p id="sources"></p>
+<small>White and yellow show OSM polygons. The dots mark the observations. Check site identity and the full boundary before accepting.</small>
+<hr><button id="accept">Accept</button> <button id="reject">Reject</button> <button id="unclear">Unsure</button>
+<p id="result"></p><button id="save">Export review JSON</button>
+<p><small>Export before closing. Decisions stay in this tab and never change the frozen split.</small></p></aside><div id="map"></div></main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const rows=REVIEW_DATA
+const el=k=>document.getElementById(k),picker=el('pick'),filter=el('filter')
+const map=L.map('map',{maxZoom:20}),layer=L.layerGroup().addTo(map),decisions={}
+L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxNativeZoom:18,maxZoom:20,attribution:'Imagery © Esri and its providers · © OpenStreetMap contributors'}).addTo(map)
+let batch=[]
+function status(){
+ el('result').textContent=(decisions[batch[picker.selectedIndex].key]||'Pending')+' · '+Object.keys(decisions).length+' reviewed'
+}
+function draw(){
+ const r=batch[picker.selectedIndex],bounds=L.latLngBounds([])
+ layer.clearLayers()
+ r.refs.forEach((g,i)=>{
+ const poly=L.geoJSON(g,{style:{color:i?'#ffd462':'white',weight:2,fillOpacity:.025}}).addTo(layer)
+ bounds.extend(poly.getBounds())
+ })
+ el('details').textContent=r.country+' · '+r.kind.replaceAll('_',' ')+' · '+r.metres+' m apart · '+(r.same?'same site':'different sites')
+ el('sources').replaceChildren()
+ r.sources.forEach((p,i)=>{
+ const color=p.kind==='flare'?'#ff964b':'#45eeef'
+ const div=document.createElement('div')
+ div.style.color=color
+ div.textContent=(i?'B':'A')+' · '+p.id+' · '+r.sites[i]
+ el('sources').append(div)
+ L.circleMarker([p.lat,p.lon],{color:'#132431',weight:2,radius:6,fillOpacity:1,fillColor:color}).bindTooltip(i?'B':'A',{permanent:true,direction:i?'left':'right'}).addTo(layer)
+ })
+ map.fitBounds(bounds,{padding:[48,48],animate:false,maxZoom:18})
+ status()
+}
+filter.onchange=()=>{
+ batch=rows.filter(r=>r.group===filter.value)
+ picker.replaceChildren(...batch.map((r,i)=>new Option((i+1)+' / '+batch.length+' · '+r.key,i)))
+ draw()
+}
+picker.onchange=draw
+function go(d){picker.selectedIndex=(picker.selectedIndex+d+batch.length)%batch.length;draw()}
+el('back').onclick=()=>go(-1)
+el('next').onclick=()=>go(1)
+for(const k of ['accept','reject','unclear'])el(k).onclick=()=>{decisions[batch[picker.selectedIndex].key]=k;status()}
+el('save').onclick=()=>{
+ const a=document.createElement('a')
+ a.download='phase3-review.json'
+ a.href=URL.createObjectURL(new Blob([JSON.stringify(decisions,null,2)],{type:'application/json'}))
+ a.click()
+ setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+}
+filter.onchange()
+</script>

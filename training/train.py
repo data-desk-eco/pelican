@@ -1,8 +1,12 @@
+import os
+
 import modal
 
 BASE = "Qwen/Qwen4-35B-A3B"
 app = modal.App("pelican")
-vol = modal.Volume.from_name("pelican", create_if_missing=True)
+volume_name = os.getenv("PELICAN_VOLUME", "pelican")
+vol = modal.Volume.from_name(volume_name,
+                             create_if_missing="PELICAN_VOLUME" not in os.environ)
 image = modal.Image.debian_slim(python_version="3.12").pip_install(
     "torch==2.15.0", "torchvision", "transformers==5.27.1", "peft==0.22.0",
     "accelerate", "pillow", "tiktoken", "jinja2", "xgrammar",
@@ -23,14 +27,14 @@ LORA = (r".*language_model\.layers\.\d+\.(self_attn\.[qkvo]_proj|linear_attn"
         r"\.(in_proj_qkv|in_proj_z|out_proj)|mlp\.shared_expert\.\w+_proj)")
 
 
-def setup(adapter=None, tune=False):
+def setup(adapter=None, tune=False, bank="/v/bank"):
     import json
     import torch
     from peft import LoraConfig, PeftModel, get_peft_model
     from PIL import Image
     from transformers import AutoProcessor
     from transformers import Qwen4MoeForConditionalGeneration as Q
-    P = json.load(open("/v/bank/prefix.json"))
+    P = json.load(open(f"{bank}/prefix.json"))
     proc = AutoProcessor.from_pretrained("/v/model", trust_remote_code=True)
     model = Q.from_pretrained("/v/model", dtype=torch.bfloat16,
                               device_map="cuda")
@@ -47,10 +51,14 @@ def setup(adapter=None, tune=False):
     k = dict(tokenize=True, return_dict=True, return_tensors="pt",
              reasoning_effort="off")
     im = lambda f: {"type": "image",
-                    "image": Image.open("/v/bank/" + f).convert("RGB")}
+                    "image": Image.open(f"{bank}/" + f).convert("RGB")}
 
     def chat(r, pairs):
-        m = [{"role": "system", "content": P["guide"]}]
+        guide = P["guide"]
+        if r.get("marked"):
+            guide = guide.replace("The centre is a location clue.",
+                                  "The cyan ring is a location clue.")
+        m = [{"role": "system", "content": guide}]
         for f, c in P["examples"] if pairs else ():
             m += [{"role": "user", "content": [
                       im(f), {"type": "text", "text": P["pair"]}]},
@@ -92,16 +100,40 @@ def setup(adapter=None, tune=False):
 def train(hours: float = 4, epochs: float = 3, bs: int = 4, lr: float = 1e-4,
           pairs: float = .5, tag: str = "run", limit: int = 0,
           data: str = "data", start: str = ""):
+    fit(hours, epochs, bs, lr, pairs, tag, limit, data, start)
+
+
+@app.function(image=image, volumes={"/v": vol}, gpu="H200", memory=81920,
+              secrets=[modal.Secret.from_dict({"PELICAN_VOLUME": volume_name})],
+              timeout=2700, retries=0)
+def phase3(archive: str, tag: str):
+    """One budget-limited continuation, leaving previous checkpoints intact."""
+    import tarfile
+    import tempfile
+    import time
+
+    started = time.time()
+    if os.path.exists(f"/v/runs/{tag}"):
+        raise FileExistsError(tag)
+    with tempfile.TemporaryDirectory() as bank:
+        with tarfile.open(f"/v/bank/{archive}.tar") as data:
+            data.extractall(bank, filter="data")
+        fit(.75, 1, 4, 2e-5, 0, tag, 0, "data4", "run3/adapter-1844",
+            bank=bank, started=started)
+
+
+def fit(hours, epochs, bs, lr, pairs, tag, limit, data, start,
+        bank="/v/bank", started=None):
     import json
     import math
     import os
     import random
     import time
     import torch
-    t0 = time.time()
+    t0 = started or time.time()
+    rows = [json.loads(l) for l in open(f"{bank}/{data}.jsonl")]
     model, enc, batch = setup(
-        start and f"/v/runs/{start}", True)
-    rows = [json.loads(l) for l in open(f"/v/bank/{data}.jsonl")]
+        start and f"/v/runs/{start}", True, bank)
     val = [r for r in rows if r["val"]][:48]
     rows = [r for r in rows if not r["val"]][:limit or None]
     opt = torch.optim.AdamW(
@@ -141,9 +173,13 @@ def train(hours: float = 4, epochs: float = 3, bs: int = 4, lr: float = 1e-4,
                 t1 = time.time()
             if step == 25:
                 s = (time.time() - t1) / 20
+                reserve = 240 if started else 600
                 total = min(total, int((hours * 3600 - (time.time() - t0)
-                                        - 600) / s))
+                                        - reserve) / s))
                 print("sec/step", s, "total", total, flush=True)
+            if started and time.time() - t0 >= hours * 3600 - 150:
+                check(step)
+                return
             if step >= total:
                 break
             for g in opt.param_groups:
@@ -175,7 +211,7 @@ def train(hours: float = 4, epochs: float = 3, bs: int = 4, lr: float = 1e-4,
                 print(step, total, round(x.item(), 4),
                       round(torch.cuda.max_memory_allocated() / 2**30, 1),
                       round(time.time() - t0), flush=True)
-            if step == 1113 or time.time() - saved > 1500:
+            if step == 1113 or time.time() - saved > (720 if started else 1500):
                 check(step)
                 saved = time.time()
     check(step)
