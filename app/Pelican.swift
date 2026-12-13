@@ -1147,11 +1147,8 @@ struct Panel: View {
                 Button("Quit") { NSApp.terminate(nil) }
                     .disabled(runner.job != nil || runner.server != nil)
             }.buttonStyle(.link)
-        }.padding(16).frame(minWidth: popover ? 352 : 400,
-                                maxWidth: popover ? 352 : .infinity,
-                                minHeight: popover ? nil : 650,
-                                maxHeight: popover ? nil : .infinity,
-                                alignment: .top)
+        }.padding(16).frame(width: popover ? 352 : 400,
+                                height: popover ? nil : 650, alignment: .top)
             .task {
                 while !Task.isCancelled {
                     runner.watch()
@@ -1183,8 +1180,7 @@ struct Pelican: App {
         Window("Pelican", id: "window") {
             Panel(runner: runner, popover: false)
         }.defaultLaunchBehavior(.suppressed)
-            .windowResizability(.contentMinSize)
-            .defaultSize(width: 400, height: 650)
+            .windowResizability(.contentSize)
     }
 }
 
