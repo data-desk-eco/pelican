@@ -1,4 +1,4 @@
-"""Local line fitting for paths in Outline Lab's 1024-pixel frame."""
+"""Local line fitting for paths in Pelican's 1024-pixel frame."""
 
 import math
 

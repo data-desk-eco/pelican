@@ -8,9 +8,11 @@ tags:
 - remote-sensing
 ---
 
-# Pelican-35B-A3B
+# Pelican
 
-Pelican is a vision-language model that draws industrial sites in satellite imagery. Give it a photograph centered on a known point and tell it what kind of facility to look for. It draws the perimeter as a single SVG path or declines to draw.
+*A fine-tune of Qwen4-35B-A3B for mapping industrial facilities from satellite imagery.*
+
+Give Pelican a photograph centered on a known point and tell it what kind of facility to look for. It draws the perimeter as a single SVG path or declines to draw.
 
 At **Data Desk**, we use facility boundaries to link satellite observations of gas flares and methane plumes to the plants they come from. A catalog might give us one coordinate for a terminal that stretches a kilometer along a waterfront. The closest tank to a flare could belong to the plant next door.
 
@@ -56,7 +58,12 @@ The runner checks the path, adjusts its edges to nearby lines in the photograph 
 
 ## Run locally
 
-This repository contains a PEFT adapter. Use Git LFS to retrieve the weights. On Apple silicon, install the Swift toolchain, Rust, librsvg and uv. Build the menu bar app and CLI together.
+| Platform | Repository |
+|---|---|
+| GitHub | `data-desk/pelican` |
+| Hugging Face | `data-desk/Pelican-Qwen4-35B-A3B` |
+
+The weights are a LoRA adapter for `Qwen/Qwen4-35B-A3B`. Use Git LFS to retrieve the weights. On Apple silicon, install the Swift toolchain, Rust, librsvg and uv. Build the menu bar app and CLI together.
 
 ```sh
 git lfs pull

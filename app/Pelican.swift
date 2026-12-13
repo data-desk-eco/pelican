@@ -82,7 +82,7 @@ struct Preview: Decodable {
                     Image(nsImage:NSImage(contentsOf:Bundle.main.url(forResource:"PelicanMono",withExtension:"png")!)!).resizable().frame(width:32,height:32)
                     Text("Pelican").font(.headline)
                     Spacer()
-                    Text(runner.frame?.kind.replacingOccurrences(of:"_",with:" ") ?? "35B-A3B")
+                    Text(runner.frame?.kind.replacingOccurrences(of:"_",with:" ") ?? "Qwen4-35B-A3B")
                 }
                 ZStack {
                     Color.black
