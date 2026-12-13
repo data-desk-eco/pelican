@@ -4,4 +4,4 @@ Recurring failure modes seen in Pelican's drawings. Add new entries as they appe
 
 ## Zigzag to the edge, then a diagonal home
 
-The model starts repeating short alternating strokes and continues, often for many steps, until the path reaches the edge of the frame. It then closes the outline with one long diagonal back to the starting point. That closing stroke ignores whatever it crosses.
+The model starts repeating short alternating strokes and continues, often for many steps, until the path reaches the edge of the frame. It then returns to the starting point quickly, usually with one long diagonal and sometimes a few short strokes after it. The return ignores whatever it crosses.
