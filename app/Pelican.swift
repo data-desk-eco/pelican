@@ -1129,7 +1129,6 @@ struct Panel: View {
                 Button(runner.job == nil ? "Run CSV…" : "Stop") {
                     runner.job.map { $0.cancel() } ?? runner.bulk()
                 }
-                Spacer()
                 Button(runner.server != nil ? "Stop server"
                        : runner.connected ? "External server"
                        : "Start server…") {
@@ -1138,16 +1137,13 @@ struct Panel: View {
                     }
                 }.disabled(runner.job != nil || runner.active
                            || runner.connected && runner.server == nil)
-            }
-            Divider()
-            HStack {
+                Spacer()
                 Button("Log") { NSWorkspace.shared.open(runner.log) }
                     .disabled(!FileManager.default.fileExists(
                         atPath: runner.log.path))
-                Spacer()
                 Button("Quit") { NSApp.terminate(nil) }
                     .disabled(runner.job != nil || runner.server != nil)
-            }.buttonStyle(.link)
+            }
         }.padding([.horizontal, .bottom], 16).padding(.top, popover ? 16 : -32)
             .fixedSize(horizontal: false, vertical: true)
             .frame(minWidth: popover ? 352 : 400, idealWidth: 400,
