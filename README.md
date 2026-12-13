@@ -36,6 +36,11 @@ corners, angled boxes, squares picked from a grid, ASCII sketches, numbered
 OpenStreetMap shapes and a box handed to a segmentation model. SVG paths gave
 the best outlines.
 
+![Three pump stations. Pelican's outlines closely match the OpenStreetMap references.](benchmarks/outlines.jpg)
+
+***Three pump stations, United States.*** *White marks the OpenStreetMap
+reference and cyan Pelican. Intersection over union is 0.91, 0.92 and 0.92.*
+
 ## How to use it
 
 On Apple silicon, install the Swift toolchain, Rust, librsvg, uv and Git LFS.
