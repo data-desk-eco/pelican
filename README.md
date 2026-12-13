@@ -9,7 +9,7 @@ tags:
 - remote-sensing
 ---
 
-# Pelican
+# <img src="app/Pelican.svg" width="40" align="top"> *PELICAN*
 
 Pelican is a [LoRA
 adapter](https://en.wikipedia.org/wiki/LoRA_(machine_learning)) for
