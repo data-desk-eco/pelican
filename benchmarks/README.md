@@ -35,3 +35,15 @@ We scored [32 separate development crops](base.csv) with no teaching examples at
 | Step 2,018 | 0.608 |
 
 The chemical and wastewater examples show the last row against the base model. The second training phase started from step 1,113, selected by validation loss. These scores measure the first phase. Most crops used reference geometry to set the view. On the ten point-located crops alone, mean IoU rose from 0.433 to 0.443.
+
+## The SVG experiment
+
+We tested three prompts and decoding settings on the same 56 reference-framed crops before fine-tuning. [Saved paths and scores](svg.csv) include every site. The overlap column gives mean IoU after contour fitting.
+
+| Drawing instructions | Saved paths missing Z | Overlap |
+|---|---:|---:|
+| Horizontal and vertical | 16 of 56 | 0.527 |
+| Allow a diagonal for each slope | 10 of 56 | 0.531 |
+| Same diagonal instructions, supply the opening M and stop at Z | 1 of 56 | 0.612 |
+
+The diagonal prompt also changed the requested corner budget. In the last run, the decoder restored the stop character on a normal stop. The count therefore measures the saved output of the pipeline. A closed path can still outline the wrong site. All three runs used SVG, so this test cannot establish whether SVG beats a plain list of vertices.
