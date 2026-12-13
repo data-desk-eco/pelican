@@ -2,7 +2,7 @@
 
 ## A run on 2,331 catalogue points
 
-We ran the step-1,844 adapter on catalogue points that had no boundary in the Data Desk archive. Pelican drew 1,617 outlines and declined 714 times. Claude then inspected each outline on the imagery, nine to a sheet, using the instructions that Data Desk gives its production judge.
+We ran the step-1,844 adapter on catalogue points that had no boundary in the Data Desk archive. Pelican drew 1,617 outlines and declined 714 times. Claude Opus 5.5 then inspected each outline on the imagery, nine to a sheet, using the instructions that Data Desk gives its production judge.
 
 | Facility type | Points | Drawn | Accepted |
 |---|---:|---:|---:|

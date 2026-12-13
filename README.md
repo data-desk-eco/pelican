@@ -98,8 +98,8 @@ cyan Pelican. SAM 3 follows the industrial land across the road. Pelican stays
 on the waterfront, but it also misses part of the terminal.
 
 We ran Pelican on 2,331 catalogue points that had no boundary in the archive.
-It drew 1,617 outlines and declined 714 times. A Claude judge accepted 1,103
-of the outlines, or 68%. At 1,063 of the points, SAM's outline had been
+It drew 1,617 outlines and declined 714 times. A Claude Opus 5.5 judge accepted
+1,103 of the outlines, or 68%. At 1,063 of the points, SAM's outline had been
 refused as too large. Pelican drew 694 outlines there. The median one covered
 28% of the area of SAM's, and the judge accepted 415.
 
