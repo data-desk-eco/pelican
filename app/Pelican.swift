@@ -1180,6 +1180,7 @@ struct Pelican: App {
             Panel(runner: runner, popover: false)
         }.defaultLaunchBehavior(.suppressed)
             .windowResizability(.contentMinSize)
+            .defaultSize(width: 352, height: 540)
     }
 }
 
