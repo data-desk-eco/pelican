@@ -8,6 +8,14 @@ generating [SVG](https://en.wikipedia.org/wiki/SVG) paths. The adapter was
 trained on one H200 GPU using outlines from OpenStreetMap and high-resolution
 satellite imagery from Esri.
 
+Pelican adapts Qwen4 for a specific use case: generating facility boundaries
+from catalogue points and emissions observations for use in Data Desk's
+[Aerial](https://aerial.datadesk.eco/) map. It is designed to run on one M2
+MacBook Air with 24 GB of memory, on a patched build of the
+[Sushi](https://github.com/beamivalice/sushi) inference engine and a 2.25 bpw
+quantisation. On this setup, a single drawing takes about seven seconds. A
+site that needs a second look at a different zoom takes about 17 seconds.
+
 AI labs are widely thought to 'benchmaxx' their models on SVG drawing through
 reinforcement learning, partly as a result of Simon Willison's [pelican on a
 bicycle](https://simonwillison.net/2024/Oct/25/pelicans-on-a-bicycle/)
@@ -17,14 +25,6 @@ corner coordinates, drew boxes at different angles, chose squares from a grid
 laid over the photograph, sketched the site in ASCII characters, picked from
 numbered OpenStreetMap shapes, passed a rough box to a segmentation model and
 corrected its own first attempt. SVG paths gave the best outlines.
-
-Pelican adapts Qwen4 for a specific use case: generating facility boundaries
-from catalogue points and emissions observations for use in Data Desk's
-[Aerial](https://aerial.datadesk.eco/) map. It is designed to run on one M2
-MacBook Air with 24 GB of memory, on a patched build of the
-[Sushi](https://github.com/beamivalice/sushi) inference engine and a 2.25 bpw
-quantisation. On this setup, a single drawing takes about seven seconds. A
-site that needs a second look at a different zoom takes about 17 seconds.
 
 ## How to use it
 
