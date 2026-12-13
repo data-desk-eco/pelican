@@ -11,9 +11,12 @@ satellite imagery from Esri.
 AI labs are widely thought to 'benchmaxx' their models on SVG drawing through
 reinforcement learning, partly as a result of Simon Willison's [pelican on a
 bicycle](https://simonwillison.net/2024/Oct/25/pelicans-on-a-bicycle/)
-benchmark. This fits with what we saw while developing the adapter. We tried
-boxes at several angles, grids of lettered patches and lists of corners before
-SVG paths, and the paths gave the best outlines.
+benchmark. This fits with what we saw while developing the adapter. We tested
+more than a dozen ways of getting a boundary out of the base model. It listed
+corner coordinates, drew boxes at different angles, chose squares from a grid
+laid over the photograph, sketched the site in ASCII characters, picked from
+numbered OpenStreetMap shapes, passed a rough box to a segmentation model and
+corrected its own first attempt. SVG paths gave the best outlines.
 
 Pelican adapts Qwen4 for a specific use case: generating facility boundaries
 from catalogue points and emissions observations for use in Data Desk's
