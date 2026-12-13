@@ -18,7 +18,7 @@ ESRI = ("https://services.arcgisonline.com/arcgis/rest/services/"
         "World_Imagery/MapServer/tile/%d/%d/%d")
 HAVE = os.environ.get("TILES", "tiles")
 POOL = ThreadPoolExecutor(16)
-GUIDE = (D / "guide.md").read_text(encoding="utf-8")
+GUIDE = (D / "guide.txt").read_text(encoding="utf-8")
 BOUNDARY = (
     "Trace the entire {kind} at the centre. "
     "First locate its outer fence, perimeter roads or edge of worked ground. "

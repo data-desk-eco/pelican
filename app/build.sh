@@ -18,7 +18,7 @@ iconutil -c icns "$icons" -o "$resources/PelicanMono.icns"
 cp "$icons/icon_32x32@2x.png" "$resources/PelicanMono.png"
 rsvg-convert -w 36 app/Menu.svg > "$resources/Menu.png"
 rustc --edition 2021 -O app/pelican.rs -o "$app/Contents/MacOS/pelican-cli"
-cp engine/{outline,fit,contour,run}.py engine/guide.md "$resources/"
+cp engine/{outline,fit,contour,run}.py engine/guide.txt "$resources/"
 ln -sf Pelican.app/Contents/MacOS/pelican-cli dist/pelican
 python3 - "$app" <<'PY'
 from pathlib import Path

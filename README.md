@@ -65,7 +65,7 @@ establish who owns the land.
    wide for a compressor station to 5.1 km for a coal mine. It rotates the
    square so that the strongest edges in the picture run level and upright.
 2. **Draw.** The model receives the picture, the facility type and a [short
-   guide](engine/guide.md) to deciding where a site ends. The runner starts
+   guide](engine/guide.txt) to deciding where a site ends. The runner starts
    the path with `M` and stops it at `Z`. The model answers with horizontal,
    vertical and diagonal strokes on a grid from 0 to 1,000. A path with zero
    area means that it found no site.
