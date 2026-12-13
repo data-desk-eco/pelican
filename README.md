@@ -91,7 +91,7 @@ outlines that SAM 2.1 drew at flares, plumes and catalogue points. They
 accepted 24,168 and refused 9,337 as too large. Where a plant is part of a
 larger complex, SAM can take in the whole industrial area.
 
-![Kenai LNG terminal. SAM 3 follows industrial land across the road. Pelican isolates the terminal.](benchmarks/sam4.jpg)
+![Kenai LNG terminal. SAM 3 follows industrial land across the road. Pelican isolates the terminal.](benchmarks/kenai.jpg)
 
 **Kenai LNG terminal, Alaska.** White marks the reference, orange SAM 3 and
 cyan Pelican. SAM 3 follows the industrial land across the road. Pelican stays
