@@ -23,6 +23,23 @@ We replayed the archived SAM 3 crops through Pelican at 768 px and compared the 
 
 These shots use the step-1,844 adapter on the lab’s abliterated 2.25 bpw Sushi pack. The recommended stock Beamster pack has not been benchmarked here.
 
+## A run on 2,331 catalogue points
+
+We ran the step-1,844 adapter on catalogue points that had no boundary in the Data Desk archive. Pelican drew 1,617 outlines and declined 714 times. Claude then inspected each outline on the imagery, nine to a sheet, using the instructions that Data Desk gives its production judge.
+
+| Facility type | Points | Drawn | Accepted |
+|---|---:|---:|---:|
+| Pump station | 1,126 | 875 | 668 |
+| Compressor station | 818 | 528 | 359 |
+| Seven other types | 387 | 214 | 76 |
+| All | 2,331 | 1,617 | 1,103 |
+
+The judge accepted 68% of the outlines. It refused 181 as too large, 134 as too small, 42 as in the wrong place and 157 as not a facility. It did not examine the points where Pelican declined, so these figures do not measure whether declining was correct. An accepted outline is not a verified one.
+
+At 1,063 of these points, the archive held a SAM 2.1 outline that a judge had refused as too large. Pelican drew 694 outlines there and the judge accepted 415. OpenStreetMap had a site polygon around 309 points, none of them in the training set. Mean IoU with those polygons was 0.534, with each declined point scored as zero.
+
+[Every point](run.csv) has its verdict and scores. [A sheet of 64 outlines](sheet.jpg) shows a sample taken in hash order across types and countries. `make benchmarks/run.csv` repeats the scoring from the [saved outlines](run.parquet) and the public archive.
+
 ## What changed with fine-tuning
 
 We scored [32 separate development crops](base.csv) with no teaching examples at inference. The base model and first-phase checkpoints used BF16 on Modal and the same contour fitting. An unusable drawing scores zero.
