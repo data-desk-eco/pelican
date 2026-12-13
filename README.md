@@ -16,15 +16,13 @@ MacBook Air with 24 GB of memory, on a patched build of the
 quantisation. On this setup, a single drawing takes about seven seconds. A
 site that needs a second look at a different zoom takes about 17 seconds.
 
-AI labs are widely thought to 'benchmaxx' their models on SVG drawing through
-reinforcement learning, partly as a result of Simon Willison's [pelican on a
+AI labs are widely thought to 'benchmaxx' their models on SVG drawing, partly
+as a result of Simon Willison's [pelican on a
 bicycle](https://simonwillison.net/2024/Oct/25/pelicans-on-a-bicycle/)
-benchmark. This fits with what we saw while developing the adapter. We tested
-more than a dozen ways of getting a boundary out of the base model. It listed
-corner coordinates, drew boxes at different angles, chose squares from a grid
-laid over the photograph, sketched the site in ASCII characters, picked from
-numbered OpenStreetMap shapes, passed a rough box to a segmentation model and
-corrected its own first attempt. SVG paths gave the best outlines.
+benchmark. This fits with what we saw. We tested more than a dozen ways of
+getting a boundary out of the base model: lists of corners, angled boxes,
+squares picked from a grid, ASCII sketches, numbered OpenStreetMap shapes and
+a box handed to a segmentation model. SVG paths gave the best outlines.
 
 ## How to use it
 
