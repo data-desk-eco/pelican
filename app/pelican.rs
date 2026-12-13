@@ -29,7 +29,7 @@ fn main() {
                 "--qwen-gdn",
                 "16",
                 "--max-concurrent",
-                "8",
+                "1",
                 "--vision-bf16",
                 "--ban-script",
                 "off",
