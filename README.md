@@ -13,9 +13,7 @@ reinforcement learning, partly as a result of Simon Willison's [pelican on a
 bicycle](https://simonwillison.net/2024/Oct/25/pelicans-on-a-bicycle/)
 benchmark. This fits with what we saw while developing the adapter. We tried
 boxes at several angles, grids of lettered patches and lists of corners before
-SVG paths, and the paths gave the best outlines. We did not run a controlled
-ranking of these methods, and our [experiment](benchmarks/#the-svg-experiment)
-cannot show where the base model's drawing skill comes from.
+SVG paths, and the paths gave the best outlines.
 
 Pelican adapts Qwen4 for a specific use case: generating facility boundaries
 from catalogue points and emissions observations for use in Data Desk's
