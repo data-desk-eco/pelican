@@ -1,4 +1,5 @@
 ---
+license: apache-2.0
 library_name: peft
 base_model: Qwen/Qwen4-35B-A3B
 pipeline_tag: image-text-to-text
@@ -120,3 +121,7 @@ and a [sheet of 64 outlines](benchmarks/sheet.jpg).
 
 Imagery © Esri and its providers. Map data © [OpenStreetMap
 contributors](https://www.openstreetmap.org/copyright).
+
+The code and the weights are under the [Apache License 2.0](LICENSE). The
+[training labels](training/labels.parquet) derive from OpenStreetMap and are
+under the [ODbL](https://opendatacommons.org/licenses/odbl/).
