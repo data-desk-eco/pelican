@@ -1063,10 +1063,13 @@ struct Panel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 5) {
+                if !popover { Keep().frame(width: 52, height: 0) }
                 Image(nsImage: NSImage(contentsOf: Bundle.main.url(
                     forResource: "PelicanMono", withExtension: "png")!)!)
-                    .resizable().frame(width: 32, height: 32)
-                Text("PELICAN").font(.system(size: 17, weight: .bold).italic())
+                    .resizable().frame(width: popover ? 32 : 22,
+                                       height: popover ? 32 : 22)
+                Text("PELICAN").font(.system(size: popover ? 17 : 14,
+                                             weight: .bold).italic())
                     .kerning(-0.5)
                 Spacer()
                 Text(runner.activity).font(.callout.monospacedDigit())
@@ -1077,13 +1080,12 @@ struct Panel: View {
                     } label: { Image(systemName: "macwindow") }
                         .buttonStyle(.plain).help("Open in a window")
                 }
-            }
+            }.frame(height: 32)
             if !runner.model.isEmpty {
                 Text(runner.model).font(.caption).lineLimit(1)
                     .truncationMode(.middle).help(runner.model)
             }
-            ZStack {
-                Color.black
+            Color.black.aspectRatio(1, contentMode: .fit).overlay {
                 if let image = runner.image, let shot = runner.shot {
                     Image(nsImage: image).resizable()
                     Canvas { context, size in
@@ -1101,8 +1103,7 @@ struct Panel: View {
                     Image(nsImage: NSApp.applicationIconImage).resizable()
                         .frame(width: 120, height: 120)
                 }
-            }.aspectRatio(1, contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
+            }.clipShape(RoundedRectangle(cornerRadius: 12))
             if let shot = runner.shot {
                 HStack {
                     Text(runner.active && !shot.done
@@ -1147,8 +1148,10 @@ struct Panel: View {
                 Button("Quit") { NSApp.terminate(nil) }
                     .disabled(runner.job != nil || runner.server != nil)
             }.buttonStyle(.link)
-        }.padding(16).frame(width: popover ? 352 : 400,
-                                height: popover ? nil : 650, alignment: .top)
+        }.padding([.horizontal, .bottom], 16).padding(.top, popover ? 16 : -32)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(minWidth: popover ? 352 : 400, idealWidth: 400,
+                   maxWidth: popover ? 352 : .infinity)
             .task {
                 while !Task.isCancelled {
                     runner.watch()
@@ -1156,6 +1159,31 @@ struct Panel: View {
                 }
             }
     }
+}
+
+final class Keeper: NSView, NSWindowDelegate {
+    weak var next: NSWindowDelegate?
+
+    override func viewDidMoveToWindow() {
+        guard let window, window.delegate !== self else { return }
+        next = window.delegate
+        window.delegate = self
+    }
+
+    func windowWillResize(_ w: NSWindow, to s: NSSize) -> NSSize {
+        NSSize(width: s.width, height: s.width + w.frame.height - w.frame.width)
+    }
+
+    override func responds(to s: Selector!) -> Bool {
+        super.responds(to: s) || next?.responds(to: s) == true
+    }
+
+    override func forwardingTarget(for s: Selector!) -> Any? { next }
+}
+
+struct Keep: NSViewRepresentable {
+    func makeNSView(context: Context) -> Keeper { Keeper() }
+    func updateNSView(_ view: Keeper, context: Context) {}
 }
 
 struct Pelican: App {
@@ -1180,7 +1208,9 @@ struct Pelican: App {
         Window("Pelican", id: "window") {
             Panel(runner: runner, popover: false)
         }.defaultLaunchBehavior(.suppressed)
-            .windowResizability(.contentSize)
+            .windowResizability(.contentMinSize)
+            .windowStyle(.hiddenTitleBar)
+            .defaultSize(width: 400, height: 400)
     }
 }
 
