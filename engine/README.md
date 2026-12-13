@@ -20,4 +20,4 @@ uv run --python 3.12 engine/merge.py dist/stock dist/Pelican-Qwen4-35B-A3B
 dist/pelican serve dist/Pelican-Qwen4-35B-A3B
 ```
 
-The CLI uses `sushi` on PATH or the executable in `SUSHI`. The app can connect to the same server on loopback port 9964. It bundles the runner and uses external uv, Sushi and weights. For Finder launches, make Sushi available in a standard executable directory or start the server in a terminal.
+The CLI uses `sushi` on PATH or the executable in `SUSHI`. The app can connect to the same server on loopback port 9964. The runner is part of the app. Sushi and the weights are external. For Finder launches, make Sushi available in a standard executable directory or start the server in a terminal.

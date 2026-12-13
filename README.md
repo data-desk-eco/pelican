@@ -43,8 +43,9 @@ reference and cyan Pelican. Intersection over union is 0.91, 0.92 and 0.92.*
 
 ## How to use it
 
-On Apple silicon, install the Swift toolchain, Rust, librsvg, uv and Git LFS.
-Fetch the weights, then build the menu bar app and the CLI together.
+On Apple silicon with macOS 15 or later, install the Swift toolchain, librsvg
+and Git LFS. Fetch the weights, then build the menu bar app. The same
+executable is the CLI.
 
 ```sh
 git lfs pull
@@ -63,13 +64,26 @@ Open the app, or use the CLI from a second terminal.
 ```sh
 open dist/Pelican.app
 dist/pelican draw photo.jpg refinery
-dist/pelican batch sites.csv boundaries.parquet
+dist/pelican batch sites.csv boundaries.geojson
 ```
 
 `draw` takes a square image with a known point near the centre. It returns
 the SVG path and the fitted vertices. `batch` takes a CSV with the columns
 `id,kind,lat,lon`, retrieves Esri World Imagery for each point and writes
-GeoParquet with a review status for each site.
+GeoJSON with a review status for each site. The file is rewritten after
+every site.
+
+The app does the same work from its menu. Enter a latitude and longitude,
+choose a site type and select Draw to copy one outline as GeoJSON. Load CSV
+draws a whole file. The window button opens the panel in a window that stays
+open.
+
+The menu bar shows activity from all clients of the local Sushi server.
+The CLI and the Python evaluation scripts also share the latest image and
+draft outline with the app. The preview stays in
+`~/.cache/pelican/live.json` until replaced. Set `PELICAN_PREVIEW=0`
+in their environment to disable preview writes. Other Sushi clients
+show activity only.
 
 The training labels cover 21 facility types: cement plant, chemical plant,
 coal mine, coal terminal, coke plant, compressor station, field station, gas
@@ -77,7 +91,7 @@ storage, gas terminal, landfill, LNG terminal, oil gas facility, oil terminal,
 power plant, processing plant, pump station, refinery, spoil heap, steel
 plant, wastewater plant and well pad. Other sites carry the generic label
 `industrial site`. `batch` accepts the nine types that have a starting width
-in [run.py](engine/run.py).
+in [the app](app/Pelican.swift).
 
 Treat the polygons as proposals for review. Adjacent facilities, outdated
 imagery and inaccurate coordinates all cause errors. A polygon does not
@@ -110,27 +124,21 @@ A segmentation model follows what looks alike. The boundary of a facility
 depends on how the site operates: a road that ends in a loading yard is inside
 the plant, and a road with gates on both sides divides two plants.
 
-Data Desk's archive shows the result. Claude judges have examined 72,833
-outlines that SAM 2.1 drew at flares, plumes and catalogue points. They
-accepted 24,168 and refused 9,337 as too large. Where a plant is part of a
-larger complex, SAM can take in the whole industrial area.
-
 ![Kenai LNG terminal. SAM 3 follows industrial land across the road. Pelican isolates the terminal.](benchmarks/kenai.jpg)
 
 ***Kenai LNG terminal, Alaska.*** *White marks the reference, orange SAM 3
 and cyan Pelican. SAM 3 follows the industrial land across the road. Pelican
 stays on the waterfront, but it also misses part of the terminal.*
 
-We ran Pelican on 2,331 catalogue points that had no boundary in the archive.
-It drew 1,617 outlines and declined 714 times. A Claude Opus 5.5 judge accepted
-1,103 of the outlines, or 68%. At 1,063 of the points, SAM's outline had been
-refused as too large. Pelican drew 694 outlines there. The median one covered
-28% of the area of SAM's, and the judge accepted 415.
+Pelican drew 1,617 outlines at 2,331 catalogue points where the Data Desk
+archive lacked a boundary. It declined at the other 714. At 309 points with
+an OpenStreetMap reference outside the training set, mean intersection over
+union was 0.534, counting declines as zero.
 
-SAM had failed or had not drawn at these points, so the figures do not compare
-the two models on equal terms. Pelican is also slower, and it does worse on
-large sites. [Benchmarks and limitations](benchmarks/) has the full results
-and a [sheet of 64 outlines](benchmarks/sheet.jpg).
+The sample favours sites where SAM had failed or had drawn nothing. It
+cannot tell us which model performs better overall. [Benchmarks and
+limitations](benchmarks/) covers the reference comparison, the uncertainty
+in visual review and a [sample of 64 outlines](benchmarks/sheet.jpg).
 
 Imagery © Esri and its providers. Map data © [OpenStreetMap
 contributors](https://www.openstreetmap.org/copyright).

@@ -2,35 +2,40 @@
 
 ## A run on 2,331 catalogue points
 
-We ran the step-1,844 adapter on catalogue points that had no boundary in the Data Desk archive. Pelican drew 1,617 outlines and declined 714 times. Claude Opus 5.5 then inspected each outline on the imagery, nine to a sheet, using the instructions that Data Desk gives its production judge.
+We ran the step-1,844 adapter on catalogue points that had no boundary in the Data Desk archive. Pelican drew 1,617 outlines and declined 714 times. The sample concentrates on sites where SAM 2.1 had failed or drawn nothing, so it cannot support a head-to-head comparison.
 
-| Facility type | Points | Drawn | Accepted |
+| Facility type | Points | Drawn | Declined |
 |---|---:|---:|---:|
-| Pump station | 1,126 | 875 | 668 |
-| Compressor station | 818 | 528 | 359 |
-| Seven other types | 387 | 214 | 76 |
-| All | 2,331 | 1,617 | 1,103 |
+| Pump station | 1,126 | 875 | 251 |
+| Compressor station | 818 | 528 | 290 |
+| Seven other types | 387 | 214 | 173 |
+| All | 2,331 | 1,617 | 714 |
 
-The judge accepted 68% of the outlines. It refused 181 as too large, 134 as too small, 42 as in the wrong place and 157 as not a facility. It did not examine the points where Pelican declined, so these figures do not measure whether declining was correct. An accepted outline is not a verified one.
-
-At 1,063 of these points, the archive held a SAM 2.1 outline that a judge had refused as too large. Pelican drew 694 outlines there and the judge accepted 415. OpenStreetMap had a site polygon around 309 points, none of them in the training set. Mean intersection over union (IoU) with those polygons was 0.534, with each declined point scored as zero. IoU divides the area that two shapes share by the area that they cover together.
+OpenStreetMap had a site polygon around 309 points, none of those polygons in the training set. Mean intersection over union (IoU) was 0.534, with each decline scored as zero. IoU divides the area two shapes share by the area they cover together. It measures agreement with the mapped boundary. A mapped parcel and an operating site can differ.
 
 The run used the lab’s abliterated 2.25 bpw Sushi pack. The recommended stock Beamster pack has not been benchmarked.
 
-[Every point](run.csv) has its verdict and scores. [A sheet of 64 outlines](sheet.jpg) shows a sample taken in hash order across types and countries. `make benchmarks/run.csv` repeats the scoring from the [saved outlines](run.parquet) and the public archive.
+[Every point](run.csv) has its scores and first-pass verdict. [A sheet of 64 outlines](sheet.jpg) shows a sample taken in hash order across types and countries. `make benchmarks/run.csv` repeats the scoring from the [saved outlines](run.parquet) and the public archive.
 
-### Larger outlines and the starting width
+### How reliable is visual review?
 
-The judge accepted 80% of the outlines below 1 ha, 73% from 1 ha to 3 ha, 50% from 3 ha to 10 ha and 29% (36 of 126) at 10 ha or more. From 3 ha to 30 ha, too large was the most frequent fault.
+Claude Opus 5.5 inspected the imagery nine outlines at a time. It accepted 1,103 drawings on the first pass. We showed it the remaining 514 with the catalogue point and facility type, asking separately whether Pelican found the intended site and whether it traced the whole operating area.
 
-We drew the 387 points of the seven other types again with the starting width of the picture halved. The same judge examined the new outlines.
-
-| Starting width | Drawn | Accepted | Too large | Too small |
+| First-pass objection | Reviewed | Accepted | Uncertain | Rejected |
 |---|---:|---:|---:|---:|
-| Released | 214 | 76 | 49 | 44 |
-| Halved | 208 | 101 | 23 | 44 |
+| Too large | 181 | 121 | 23 | 37 |
+| Too small | 134 | 41 | 3 | 90 |
+| Wrong place | 42 | 19 | 10 | 13 |
+| No facility | 157 | 67 | 64 | 26 |
+| All | 514 | 248 | 100 | 166 |
 
-The median outline fell from 6.8 ha to 3.2 ha. The judge accepted 51 points at both widths, 25 at the released width only and 50 at the halved width only. Pelican declined at 133 points at both widths, so the width does not explain the declines. We did not repeat a run at one width, so the variation between two identical runs is not known. The runner still uses the released widths. [Each point](half.csv) has its verdict at the halved width.
+The [second review](recheck.csv) reversed two thirds of the size objections about excess land. A compressor station can include maintained grass inside its perimeter. At a terminal, adjacent tanks may belong to a different operator. Both judgements can be difficult from a single image.
+
+Across the two passes, 1,351 drawings received an acceptance. Only the first-pass rejections got a second look, and neither pass examined declines. These counts describe review decisions. They cannot establish an accuracy rate or rank performance by site size.
+
+### Starting width
+
+We repeated the 387 points outside the two station categories at half the starting width. Pelican drew 208 outlines, compared with 214 at the released widths. Median area fell from 6.8 ha to 3.2 ha. It declined at 133 points in both runs. We did not measure variation between repeats at the same width or apply the second review to the [half-width drawings](half.csv). The runner retains the released widths.
 
 ## What changed with fine-tuning
 

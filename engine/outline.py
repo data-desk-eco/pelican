@@ -4,6 +4,7 @@
 from functools import lru_cache
 import base64, io, json, math, os, re, threading, time
 import urllib.request as U
+import sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -175,6 +176,24 @@ def post(url, path, d):
         return json.load(f)
 
 
+def publish_preview(jpeg, kind, points, done):
+    """Publish one atomic snapshot for the menu bar, even from a CLI process."""
+    if sys.platform != "darwin" or os.getenv("PELICAN_PREVIEW") == "0":
+        return
+    root = Path.home() / ".cache/pelican"
+    try:
+        root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile("w", dir=root, delete=False) as f:
+            try:
+                json.dump(dict(jpeg=jpeg, kind=kind, points=points, done=done), f)
+                f.close()
+                os.replace(f.name, root / "live.json")
+            finally:
+                Path(f.name).unlink(missing_ok=True)
+    except OSError:
+        pass  # A read-only cache must not interrupt inference.
+
+
 def stream(im, kind, url):
     img = b64(im.resize((768, 768), 1))
     messages = [{"role": "system", "content": GUIDE},
@@ -187,7 +206,14 @@ def stream(im, kind, url):
             "stream": True, "stop": ["Z"]}
     request = U.Request(url + "/completion", json.dumps(body).encode(),
                         {"Content-Type": "application/json"})
+    path = "M"
+    publish_preview(img, kind, [], False)
     with U.urlopen(request, timeout=900) as response:
         for line in response:
             if line.startswith(b"data: {"):
-                yield json.loads(line[6:])["content"]
+                token = json.loads(line[6:])["content"]
+                path += token
+                if token.strip() in ("H", "V", "L"):
+                    publish_preview(img, kind, vertices(path), False)
+                yield token
+    publish_preview(img, kind, parse(path.split("Z")[0].strip() + " Z"), True)
