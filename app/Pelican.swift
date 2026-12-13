@@ -10,8 +10,8 @@ let endpoint = env["PELICAN_URL"] ?? "http://127.0.0.1:9964"
 let home = FileManager.default.homeDirectoryForCurrentUser
 let live = home.appending(path: ".cache/pelican/live.json")
 let binary = Bundle.main.executableURL!.resolvingSymlinksInPath()
-let guide = try! String(contentsOf: binary.appending(
-    path: "../../Resources/guide.txt"), encoding: .utf8)
+let guide = try! String(contentsOf: binary.deletingLastPathComponent()
+    .appending(path: "../Resources/guide.txt"), encoding: .utf8)
 let none = "M 500 500 H 500 V 500 Z"
 let size = ["compressor_station": 1000.0, "pump_station": 1150,
             "processing_plant": 2200, "oil_terminal": 1850,
