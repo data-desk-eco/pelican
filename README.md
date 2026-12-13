@@ -19,10 +19,11 @@ site that needs a second look at a different zoom takes about 17 seconds.
 AI labs are widely thought to 'benchmaxx' their models on SVG drawing, partly
 as a result of Simon Willison's [pelican on a
 bicycle](https://simonwillison.net/2024/Oct/25/pelicans-on-a-bicycle/)
-benchmark. This fits with what we saw. We tested more than a dozen ways of
-getting a boundary out of the base model: lists of corners, angled boxes,
-squares picked from a grid, ASCII sketches, numbered OpenStreetMap shapes and
-a box handed to a segmentation model. SVG paths gave the best outlines.
+benchmark. This fits with our findings while developing Pelican. We tested
+more than a dozen ways of getting a boundary out of the base model: lists of
+corners, angled boxes, squares picked from a grid, ASCII sketches, numbered
+OpenStreetMap shapes and a box handed to a segmentation model. SVG paths gave
+the best outlines.
 
 ## How to use it
 
