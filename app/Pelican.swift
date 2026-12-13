@@ -78,7 +78,7 @@ struct Preview: Decodable {
     var body: some Scene {
         MenuBarExtra {
             VStack(alignment:.leading, spacing:12) {
-                HStack {
+                HStack(spacing:5) {
                     Image(nsImage:NSImage(contentsOf:Bundle.main.url(forResource:"PelicanMono",withExtension:"png")!)!).resizable().frame(width:32,height:32)
                     Text("PELICAN").font(.system(size:17,weight:.bold).italic()).kerning(-0.5)
                     Spacer()
