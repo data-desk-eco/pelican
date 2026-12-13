@@ -1,0 +1,37 @@
+# Boundary comparisons
+
+![Power plant with cooling towers and yards.](sam5.jpg)
+
+**Power plant.** Both outlines stay close to the mapped site. SAM 3 leaves out more of the surrounding yard. Pelican misses 30% of the reference area, compared with 44% for SAM 3.
+
+![Oil terminal where both models miss the outer yard.](sam2.jpg)
+
+**Oil terminal.** Both methods focus too closely on the tanks. Pelican cuts through the working area and misses 77% of the site. SAM 3 misses 66%.
+
+## Three ways to read a drawing
+
+Spill is the share of the drawing outside the reference. Missed area is the share of the reference left out. Intersection over union (IoU) divides the shared area by the combined area. Each site gets equal weight. The captions give IoU. The reference itself can be wrong.
+
+| Nine unflagged sites | Spill | Missed area | IoU |
+|---|---:|---:|---:|
+| SAM 3 | 10.6% | 37.8% | 0.521 |
+| Pelican | 3.1% | 40.0% | 0.584 |
+
+Pelican had higher IoU on seven of these nine sites. The LNG terminal accounts for much of the difference in spill. Including three references previously flagged for location or extent changes the mean IoU to **0.492 for SAM 3 and 0.484 for Pelican**. [All 12 cases](sam.csv) include the flags and both error measures. A blank spill value means no polygon.
+
+We replayed the archived SAM 3 crops through Pelican at 768 px and compared the fitted paths on the same 1,024 px reference masks. SAM 3 used a box from an earlier locator and an industrial-site prompt. Pelican received a facility type. The examples compare pipelines on development images. They cannot establish which model performs better in general.
+
+These shots use the step-1,844 adapter on the lab’s abliterated 2.25 bpw Sushi pack. The recommended stock Beamster pack has not been benchmarked here.
+
+## What changed with fine-tuning
+
+We scored [32 separate development crops](base.csv) with no teaching examples at inference. The base model and first-phase checkpoints used BF16 on Modal and the same contour fitting. An unusable drawing scores zero.
+
+| Model | Mean IoU |
+|---|---:|
+| Qwen4-35B-A3B | 0.452 |
+| Step 401 | 0.572 |
+| Step 1,113 | 0.601 |
+| Step 2,018 | 0.608 |
+
+The chemical and wastewater examples show the last row against the base model. The second training phase started from step 1,113, selected by validation loss. These scores measure the first phase. Most crops used reference geometry to set the view. On the ten point-located crops alone, mean IoU rose from 0.433 to 0.443.

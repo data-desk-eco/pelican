@@ -1,0 +1,2352 @@
+diff --git a/docs/envvar.md b/docs/envvar.md
+index 543ddad..9641e3f 100644
+--- a/docs/envvar.md
++++ b/docs/envvar.md
+@@ -111,6 +111,7 @@ Log, trace or dump output, off by default, and the knobs a correctness test need
+ | `SUSHI_MTP_TRACE` | `mtp_policy.zig:498, round_cost.zig:774` | `1` per-round MTP phase trace; also disarms round-cost persistence | once (uncached `std.c.getenv` in `round_cost.persistDiagArmed` per save check) | yes: mimo2-perf, qwen4-perf, tests/CLAUDE |
+ | `SUSHI_MTP_TRACE_SYNC` | `mtp_round.zig:1348` | drains the GPU before the verify build so the `sync` lap is separable; read only while tracing | once | no |
+ | `SUSHI_PROFILE_ATTN` | `qwen4_common.zig:408` | `1` logs synced indexer/projection/QSA/tail laps per Qwen4 forward | once | yes: qwen4-qsa-long-context |
++| `SUSHI_VISION_UNFUSED` | `qwen4/qwen_vision.zig` (`visionUnfused`) | `1` runs the Qwen vision attention by chunks of query rows instead of the fused kernel, to reproduce a pre-fusion answer | once | no |
+ | `SUSHI_PREFILL_CHUNK_PEAK` | `prefill_job.zig:225` | at `--log-level debug`, resets the peak (MLX's and the engine's pool) after each `[prefill-trace] mem` line, so each line's `peak_bytes` (and `pool_in_use_peak_bytes`, the engine pool's in-use high-water a Cooler bill is held to, beside `pool_in_use_bytes` now) is its own chunk's | per prefill when `--log-level debug` | yes: dsv41-arch |
+ | `SUSHI_RAW_DUMP_FILE` | `reply_stream.zig:302` | `<abs path>` appends the full pre-parse buffer of every tools request (corpus harvest) | per tool request | yes: server-tool-calling |
+ | `SUSHI_EXL3_GEMM_WIN`, `SUSHI_EXL3_WIN_ALIGN` | `exl3/expert_exl3_kernels.zig:1317, 1330` | prefill GEMM window rows (default 32) and `0` unaligns it; the window-geometry parity tests drive both | once | yes: engine-exl3-experts |
+diff --git a/docs/flags.md b/docs/flags.md
+index 4a34b0d..5d94957 100644
+--- a/docs/flags.md
++++ b/docs/flags.md
+@@ -8,7 +8,7 @@ The map is the code's: every argument the parsers accept, at `main` 488b7573 les
+ 
+ **Reading the columns.** *default → effect* ends with the parse site. *who* is `user` (a tradeoff), `machine` (fits a Mac), `operator` (port, auth, paths, logging), `dev` (A/B, debug, bench), `test` (only a test needs it), `dead` (no effect left). *documented* names `help` (`sushi --help` or the subcommand's), `usage` (`docs/usage.md`), `README`, the topic docs, and how many `tests/` scripts pass it (`scripts/` counted apart); *hidden* means parsed but absent from `--help`. *recommendation* starts with `keep`, `cut`, `merge` (names the target) or `owner call` (the evidence that decides it is under [Owner calls](#owner-calls)).
+ 
+-**Summary.** 155 rows: 63 shared by `run`, `serve` and the bare form, 92 in `list`, `run`, `launch`, `update`, `repack`, `kld`, `bench` and `convert`. By who: user 35, operator 42, machine 23, dev 55, dead 0. By recommendation: keep 147, cut 3, deprecated 2, owner call 3. Among the 63 shared rows: keep 57, cut 3, deprecated 1, owner call 2.
++**Summary.** 156 rows: 64 shared by `run`, `serve` and the bare form, 92 in `list`, `run`, `launch`, `update`, `repack`, `kld`, `bench` and `convert`. By who: user 35, operator 43, machine 23, dev 55, dead 0. By recommendation: keep 148, cut 3, deprecated 2, owner call 3. Among the 64 shared rows: keep 58, cut 3, deprecated 1, owner call 2.
+ 
+ ## Serving, network and auth
+ 
+@@ -101,6 +101,7 @@ The map is the code's: every argument the parsers accept, at `main` 488b7573 les
+ | `--top-k` | 0 to 1000; model config → serve default for requests that omit it (main.zig:458) | operator | help; 1 test | keep |
+ | `--preserve-thinking` | template default → keep every turn's thinking, `on` or `off`; also in settings (main.zig:599) | user | help, usage; 0 tests (settings test) | keep |
+ | `--ban-script <opt>` | `off` → suppress output tokens of a writing script at model load (`off` or `cjk`) via `xfm.suppress_mask` while leaving input tokenization unchanged; settings twin `server.ban_script` (Settings › Advanced), the flag pins it locked | user | help, server-http-apis, server-lifecycle; unit + Web UI tests | keep |
++| `--slot-save-path <dir>` | off → serve llama.cpp's `POST /slots/<id>?action=save\|restore`, one file per saved slot in `<dir>`: its token ids, and a prompt with images its images too (`slots.zig`) | operator | help, server-http-apis; 0 tests | keep |
+ 
+ ## Looped reasoning
+ 
+diff --git a/docs/server-http-apis.md b/docs/server-http-apis.md
+index c852029..6362e1e 100644
+--- a/docs/server-http-apis.md
++++ b/docs/server-http-apis.md
+@@ -394,7 +394,7 @@ before reading a completed stream and requires clean EOF.
+   `top_p` 0 is GREEDY (`sampler.applyTopP` floors at `floatMin(f32)`).
+ - Min-p is the one filter that cuts by VALUE (`sampler.applyMinP`, compared in f32): its definition keeps every id
+   tied with the threshold, so `min_p` 1 keeps every id tied at the top.
+-- A sampler never draws a RESERVED special or PADDING row (`Tokenizer.bindTemplate` derives the set, `sampler.installSuppressMask` applies it); `--ban-script cjk` / `server.ban_script` extends that same `[vocab] bool` mask at load with script-banned regular vocab IDs (`text/script_ban.zig`, skipping added/EOS tokens) without changing input tokenization.
++- A sampler never draws a RESERVED special or PADDING row (`Tokenizer.bindTemplate` derives the set, `sampler.installSuppressMask` applies it); `--ban-script cjk` / `server.ban_script` extends (`ascii` keeps only printable-ASCII tokens; `chars` keeps only tokens whose bytes are all in `$SUSHI_VOCAB`; `glyphs` keeps only single-byte tokens in `$SUSHI_VOCAB`) that same `[vocab] bool` mask at load with script-banned regular vocab IDs (`text/script_ban.zig`, skipping added/EOS tokens) without changing input tokenization.
+ - **A non-streaming `/v1/completions` reply carries the chat reply's `timings`** (`prompt_n`, `cached_n`, `prompt_ms`, `predicted_ms`); `sushi bench` reads it.
+ - **`timings.prompt_ms` is the prefill's compute**: the decode ticks it hosted and its prefix-cache lookup and restore are not in it, so `prompt_per_second` is the new tokens over the time that computed them. The restore is timed apart (`Slot.restore_ns`, the `lookup and restore X ms` of the request's `reused` line).
+ - **A prefill's last unit returns only once its GPU passes have run**: `PrefillJob.finish` waits for the tail logits (`waitWritten`) when the first token may not read them (a grammar constraint masks them later, a forced call token skips them), so on Sushi Cooler, which submits passes asynchronously, the last chunk's work is not billed to the first decode tick.
+@@ -488,6 +488,54 @@ launch flag is gone ([flags](flags.md#removed)). Built-in GLM and DeepSeek words
+   decoded value, so an escape spells the same name; every other enum member matches its canonical JSON text.
+ - Code: `src/text/json_schema.zig` / `src/text/json_grammar.zig` / `src/text/token_mask.zig` / `src/text/regex.zig` (schema IR →
+   streaming grammar → per-token mask), `src/reasoning_protocol.zig`.
++- **`grammar` on `/v1/completions` and `/completion` is GBNF, and the reply is its text** (`text/gbnf.zig`,
++  `SchemaConstraint.initGbnf`): the grammar is compiled to a byte DFA that is the root frame of the same `Grammar`
++  (`Node.text`, `FrameSub.in_text`), so the mask, the EOS rule and every decode path are the JSON grammar's. Rules are
++  inlined where they are named: a recursive rule, a class member past ASCII, more than 16,384 DFA states and an escape
++  other than `\n` `\t` `\r` or a punctuation mark are a 400 naming the fault, never a prompt-only fallback. An empty
++  `grammar` asks for nothing. Every other surface refuses the field by name.
++
++<a id="llama-cpp-routes"></a>
++## llama.cpp's routes (`/apply-template`, `/completion`, `/slots`)
++
++For a client written against `llama-server` that renders a prompt once, keeps its state and completes it many times.
++
++- **`POST /apply-template`** `{messages, chat_template_kwargs}` answers `{"prompt"}`: the text `/v1/chat/completions`
++  renders for those messages (`chat.renderChatTemplate`, the same thinking resolution), each image's placeholder
++  token (`<|image_pad|>` on Qwen; the template's own wrapping stays text) written as llama.cpp's media marker
++  `<__media__>` (`request_media.media_marker`, also `/props.media_marker`). Video or audio is a 400, as is an image
++  whose placeholder the render does not hold once (a system message's), and an image in a message the model's order
++  moves (a DeepSeek-V4.1 tool result), whose marker would take another image. llama.cpp writes a bare marker and
++  adds the wrapping itself; here the marker stands for the placeholder alone, so a prompt built by hand spells the
++  wrapping (`<|vision_start|><__media__><|vision_end|>` on Qwen).
++- **`POST /completion`** is `/v1/completions` (`completions.handleCompletions`, `llama_cpp`) with two differences. A
++  text prompt is a rendered template, so its special-token spellings are tokens (`Tokenizer.encode`, where
++  `/v1/completions` reads them as text). A stream sends llama.cpp's chunks: `{"content","stop":false}`, a
++  `prompt_progress` chunk only once tokens are processed (a client reads `cache` off the first one), and a last
++  `{"content":"","stop":true,"stop_type":"eos"|"limit"|"word","tokens_evaluated","tokens_predicted"}` with no
++  `[DONE]`. Without `stream` it answers as `/v1/completions`.
++- **Both completion routes read** `prompt` as `{"prompt_string"}` too, `n_predict` as a token budget and `grammar`
++  ([GBNF](#constrained-json)). `n_predict: 0` decodes one token: every request decodes.
++- **`/completion` reads `prompt.multimodal_data`**, a list of images in base64 (or data URLs), one per marker in
++  order: each marker becomes the placeholder token again before the text is tokenized, and the images take the
++  media path `/v1/chat/completions` takes (`admitAndArm`: placement, prefix-cache keys, tower). A count that does not
++  match, or a model loaded without its tower, is a 400; `/v1/completions` refuses the field by name.
++- **`GET /slots`** answers one slot, the request running now: `[{"id":0,"id_task","is_processing","next_token":[{"n_decoded"}]}]`.
++- **`POST /slots/<id>?action=save|restore`** `{"filename"}` needs `--slot-save-path <dir>` (501 without) and answers
++  `{"n_saved"}` or `{"n_restored"}` (`slots.zig`). The prefix cache holds the state and finds it by its tokens, so a
++  saved slot is the prompt that state stands on: `save` writes the prompt of the request the cache committed last
++  (`HotPrefixCache.slot_ids`, as it was forwarded), and `restore` runs that prompt again for one token
++  (`completions.completeIds`), which restores it from the cache or, where the cache dropped it, computes it once
++  more. A file holds token ids, so one saved by another model is a 400. A prompt with images saves its images
++  too, since its rows are pixels the ids do not carry: `/completion` holds the request's file (`completions.slotFile`:
++  the prompt as tokenized, then each image's file bytes and `detail`) with the prompt it expands to and its media's
++  `chainKey` (`holdSlotMedia`, the last four), and `save` writes the file whose prompt and key are the committed
++  slot's (`holdSlot` takes both at commit), so admission and commit order never pair a state with other pixels.
++  Its `restore` plans and places the images again as a request's (`completions.restoreSlot`), so the cache's state
++  comes back whole, or is computed again with the tower; a file whose placeholders and images differ in number is
++  a 400. A slot with media that no file was held for (another route's, or one pushed out), and any media slot on a
++  launch without the tower, comes back up to its first media row. Files are capped at 256 MiB (`slot_file_max`): a
++  larger request keeps no file, and a larger file is a 400 naming its size. `/props` carries llama.cpp's `model_path` and `build_info` for a client that keys its files by them.
+ 
+ - `/props.settings.prefix_cache` = `{ram_enabled, mem_bytes, disk_bytes, disk_used_bytes, disk_entries, volume}`: `disk_bytes` is
+   the SSD budget the model was given at load (0 = tier off), `disk_used_bytes` and `disk_entries` what the tier holds,
+@@ -684,7 +732,7 @@ All four routes sit behind `--api-key` like the other admin routes, and a reques
+   `server.update_check` and `server.pack_update_check` (booleans, `default: true`, `file`, `flag`, `source`, `locked`;
+   `--no-update-check` pins both and reports `flag: "--no-update-check"`; a change reaches the check loops at once, no
+   restart), `server.skip_mem_preflight` (the same fields, `default: false`; `--skip-mem-preflight` pins it and reports
+-  `flag: "--skip-mem-preflight"`; the next load reads it, no restart), `server.continue_after_thought` (boolean, `default: true`, `file`, `flag`, `source`, `locked`, `applies` `"applies at once"`; `--no-continue-after-thought` pins it and reports `flag: "--no-continue-after-thought"`), `server.max_concurrent` (integer `1..32` (`sched_policy.MAX_BATCH_GROUP`), `default: 1`, `file`, `flag`, `source`, `locked`, `applies` `"applies to each model's next load; a model's own value outranks it"`; `--max-concurrent` pins it), `server.ban_script` (choice `"off"|"cjk"`, `default: "off"`, `choices`, `file`, `flag`, `source`, `locked`, `applies` `"applies at each model's next load"`; `--ban-script` pins it; edited under Settings › Advanced), `server.port` (an integer 1-65535: `file`, `flag` as typed when `--port` pins it, `default: 12345`, `source`,
++  `flag: "--skip-mem-preflight"`; the next load reads it, no restart), `server.continue_after_thought` (boolean, `default: true`, `file`, `flag`, `source`, `locked`, `applies` `"applies at once"`; `--no-continue-after-thought` pins it and reports `flag: "--no-continue-after-thought"`), `server.max_concurrent` (integer `1..32` (`sched_policy.MAX_BATCH_GROUP`), `default: 1`, `file`, `flag`, `source`, `locked`, `applies` `"applies to each model's next load; a model's own value outranks it"`; `--max-concurrent` pins it), `server.ban_script` (choice `"off"|"cjk"|"ascii"|"chars"|"glyphs"`, `default: "off"`, `choices`, `file`, `flag`, `source`, `locked`, `applies` `"applies at each model's next load"`; `--ban-script` pins it; edited under Settings › Advanced), `server.port` (an integer 1-65535: `file`, `flag` as typed when `--port` pins it, `default: 12345`, `source`,
+   `locked`, `applies` "the next start; a running server keeps its port"; the port a server binds without `--port`, and what
+   sushibar and `sushi launch` target) and
+   `server.prefix_cache_disk_gb` (`file`, `flag` when a launch flag pins it, as typed: `models_dir` whole, the size in the
+diff --git a/docs/server-lifecycle.md b/docs/server-lifecycle.md
+index 536da3e..be5e65b 100644
+--- a/docs/server-lifecycle.md
++++ b/docs/server-lifecycle.md
+@@ -318,7 +318,7 @@ A `--model` boot (`server.serve`) serves before its model is loaded:
+   batch group, every model's default for requests at once: `--max-concurrent` > the model's key > this key > 1, read at
+   each load, which names the source in its `[concurrency]` line; the flag pins this key and each model's). A load resolves
+   `max_concurrent` again once its streaming plan sets residency, which a resident load's row cap reads, and logs the
+-  line once it is placed (`model_load.logConcurrency`); `continue_after_thought` (bool, default `true`; `--no-continue-after-thought` pins it off; applies at once); `hf_cache` (bool, default `false`; `--hf-cache` pins it on; saving rescans the Hugging Face Hub cache at once); and `ban_script` (choice `"off"|"cjk"`, default `"off"`; `--ban-script` pins it; read at each model load by `bindTokenizerRuntime` → `sampler.installSuppressMask` via `server_state.activeBanScript`).
++  line once it is placed (`model_load.logConcurrency`); `continue_after_thought` (bool, default `true`; `--no-continue-after-thought` pins it off; applies at once); `hf_cache` (bool, default `false`; `--hf-cache` pins it on; saving rescans the Hugging Face Hub cache at once); and `ban_script` (choice `"off"|"cjk"|"ascii"|"chars"|"glyphs"`, default `"off"`; `--ban-script` pins it; read at each model load by `bindTokenizerRuntime` → `sampler.installSuppressMask` via `server_state.activeBanScript`).
+   The order is the same: `--prefix-cache-disk` / `--model-dir` outrank the file, which
+   outranks the default; a file value counts as the operator's own number (no formula sizing). `main.zig` records which
+   flags were given (`model_settings.launch_locks`), and `GET /v1/settings` reports those keys locked. The web UI edits the
+diff --git a/docs/source-map.md b/docs/source-map.md
+index 389839c..e8dfcd7 100644
+--- a/docs/source-map.md
++++ b/docs/source-map.md
+@@ -11,12 +11,12 @@ a moved or removed one changes its row in the same landing (`tests/test_doc_link
+ | `server_state.zig` / `http.zig` / `http_routes.zig` / `gemini.zig` / `request_model.zig` / `request_parse.zig` / `request_arm.zig` / `web_tools.zig` / `byte_budget.zig` / `default_port.zig` | server process globals; HTTP protocol primitives (bind, error envelope, HTTP/SSE logging); single-sourced HTTP route table, method/CORS policy, and exact/prefix dispatch (`http_routes.zig`); pure Gemini dialect route/request parser, legacy schema normalizer, and chunk/response formatters (`gemini.zig`); unified RFC-8259 top-level `"model"` key extraction & duplicate-key rejection (`request_model.zig`); request reading (`request_parse.zig`); decode-time `ThinkBound`/`CallForce`/`ReasoningProtocol` arming (`request_arm.zig`); `/v1/web-tools` endpoint (`web_tools.zig`); payload byte budget, shared default port (MLX-free, host tier; unified JSON escaping lives in `text/json_text.zig`) | server-lifecycle, server-http-apis |
+ | `fd_limits.zig` | the open-file limit: the startup raise and its `[limits]` line, the descriptor census the accept loop logs when they run out; host tier | server-lifecycle |
+ | `help.zig` / `arch/flags.zig` / `arch/config.zig` / `arch/handle.zig` / `<arch>/<arch>_flags.zig` / `hy4flash/hy4_flags.zig` / `step5/step5_flags.zig` | `--help` assembled from the enabled archs; their flags, subcommands, launch refusals and serve hooks; the pack alias table | engine-arch-seam |
+-| `server.zig` / `server_test.zig` / `boot_gate.zig` / `settings_api.zig` / `downloads.zig` / `download_progress.zig` / `update.zig` / `parent_watch.zig` / `sleep_inhibit.zig` / `responses.zig` / `ws.zig` / `stop_sequences.zig` / `http_conn.zig` / `http_conn_test.zig` / `http_head.zig` / `request_policy.zig` / `request_media.zig` / `request_admission.zig` / `request_ingress.zig` / `models_api.zig` / `stream_pump.zig` / `generation_stream.zig` / `chat_completions.zig` / `anthropic.zig` / `completions.zig` / `responses_api.zig` / `gemini_api.zig` | strict acyclic HTTP/ingress/API/server DAG (locked by `server-ingress-layer` lint): listener/router & lifecycle (`server.zig`), connection I/O/response writers/auth/routing (`http_conn.zig`, unit tests in `http_conn_test.zig`), request policy (`request_policy.zig`), multimodal ingress & tower fit (`request_media.zig`), attention/memory precheck & MTP/batching admission (`request_admission.zig`), unified request body/field validation, schema-aware prompt render, and admit-and-arm tail across generative HTTP surfaces (`request_ingress.zig`), shared generation/SSE/stream helpers (`generation_stream.zig`, `stream_pump.zig`), API surfaces (`/v1/chat/completions` in `chat_completions.zig`, `/v1/messages` in `anthropic.zig`, `/v1/completions` in `completions.zig`, `/v1/responses` + WS in `responses_api.zig`, `/v1beta/models/{model}:{action}` in `gemini_api.zig`, `/v1/models` + `/props` in `models_api.zig`, `/v1/settings` in `settings_api.zig`, `/v1/downloads` in `downloads.zig`), boot gate, self-update, `--parent-pid`, idle-sleep inhibit | server-http-apis, server-lifecycle |
++| `server.zig` / `server_test.zig` / `boot_gate.zig` / `settings_api.zig` / `downloads.zig` / `download_progress.zig` / `update.zig` / `parent_watch.zig` / `sleep_inhibit.zig` / `responses.zig` / `ws.zig` / `stop_sequences.zig` / `http_conn.zig` / `http_conn_test.zig` / `http_head.zig` / `request_policy.zig` / `request_media.zig` / `request_admission.zig` / `request_ingress.zig` / `models_api.zig` / `stream_pump.zig` / `generation_stream.zig` / `chat_completions.zig` / `anthropic.zig` / `completions.zig` / `slots.zig` / `responses_api.zig` / `gemini_api.zig` | strict acyclic HTTP/ingress/API/server DAG (locked by `server-ingress-layer` lint): listener/router & lifecycle (`server.zig`), connection I/O/response writers/auth/routing (`http_conn.zig`, unit tests in `http_conn_test.zig`), request policy (`request_policy.zig`), multimodal ingress & tower fit (`request_media.zig`), attention/memory precheck & MTP/batching admission (`request_admission.zig`), unified request body/field validation, schema-aware prompt render, and admit-and-arm tail across generative HTTP surfaces (`request_ingress.zig`), shared generation/SSE/stream helpers (`generation_stream.zig`, `stream_pump.zig`), API surfaces (`/v1/chat/completions` in `chat_completions.zig`, `/v1/messages` in `anthropic.zig`, `/v1/completions` in `completions.zig`, `/v1/responses` + WS in `responses_api.zig`, `/v1beta/models/{model}:{action}` in `gemini_api.zig`, `/v1/models` + `/props` in `models_api.zig`, `/v1/settings` in `settings_api.zig`, `/v1/downloads` in `downloads.zig`), boot gate, self-update, `--parent-pid`, idle-sleep inhibit | server-http-apis, server-lifecycle |
+ | `webui.zig` / `webui/` | build-time single-page Web UI assembly & validation (`build/webui_gen.zig` -> `index_html`) from modular HTML, CSS, vendored DOMPurify, and JS parts under `src/webui/` (`manifest.json`, host tier) | server-webui, server-http-apis |
+ | `reply_tags.zig` / `tool_syntax.zig` / `tool_reading.zig` / `tool_calls/json_repair.zig` / `tool_calls/xml_hermes.zig` / `tool_calls/tag_dispatch.zig` / `think_tags.zig` / `think_tags_test.zig` / `tool_calls.zig` / `tool_calls_test.zig` / `tool_schema.zig` / `chat.zig` / `chat_test.zig` / `reply.zig` / `reply_stream.zig` / `tool_progress.zig` | strict acyclic chat/parse DAG (locked by `chat-parse-layer` lint): reply tag markers/readings (`reply_tags.zig`), tool-dialect syntax & value-end helpers (`tool_syntax.zig`), linear span reader (`tool_reading.zig`), tool-call JSON repair/recovery (`tool_calls/json_repair.zig`), Hermes/XML/DSML/arg_key/invoke & self-closing tool-tag parsers (`tool_calls/xml_hermes.zig`), multi-dialect tool-call dispatch (`tool_calls/tag_dispatch.zig`), think-tag splitting/gating (`think_tags.zig`, unit tests in `think_tags_test.zig`), tool-call public facade & `tool_choice` validation (`tool_calls.zig`, unit tests in `tool_calls_test.zig`), schema coercion/hoist (`tool_schema.zig`), chat templates and typed context (`chat.zig`, unit tests in `chat_test.zig`), `reply` (non-stream + final gated settlement), `reply_stream` (MLX-free host-tier streaming state machine), `tool_progress`; `chat_json_test.zig` (test builds only) | server-tool-calling |
+ | `template/` | the chat-template engine: Jinja2 in Zig (`lexer`, `parser`, `ast`, `value`, `render`, `builtins`, `tojson`), `template.Template` compiled once and rendered from any thread, `facts` what a template reads, compares and may print | server-tool-calling |
+ | `arch/chat.zig` / `<arch>/<arch>_chat.zig` / `mimo2/mimo_chat.zig` / `hy4flash/hy4_chat.zig` / `step5/step5_chat.zig` / `effort.zig` | each arch's MLX-free chat face (`mimo_chat.zig` on MiMo, `hy4_chat.zig` on Hy4-Flash, `step5_chat.zig` on Step-5): effort table, pinned template and image atom, pre-tokenizer, shared effort words; host tier reads them through `registry.Chat` | engine-arch-seam |
+-| `reasoning_protocol.zig` / `text/regex.zig` / `text/json_schema.zig` / `text/json_grammar.zig` / `text/token_mask.zig` / `text/script_ban.zig` / `text/decode_constraints.zig` / `text/row_grammar.zig` | constrained decoding, load-time output script suppression (`text/script_ban.zig`), & per-row grammar masks (`Constraint`, `SchemaConstraint`, `CallForce`, `ThinkBound`, `row_grammar.zig`; part of the strict acyclic `src/text/` DAG locked by `text-layer-import` lint; MLX-free, host tier) | server-http-apis |
++| `reasoning_protocol.zig` / `text/regex.zig` / `text/gbnf.zig` / `text/json_schema.zig` / `text/json_grammar.zig` / `text/token_mask.zig` / `text/script_ban.zig` / `text/decode_constraints.zig` / `text/row_grammar.zig` | constrained decoding, load-time output script suppression (`text/script_ban.zig`), & per-row grammar masks (`Constraint`, `SchemaConstraint`, `CallForce`, `ThinkBound`, `row_grammar.zig`; part of the strict acyclic `src/text/` DAG locked by `text-layer-import` lint; MLX-free, host tier) | server-http-apis |
+ | `launch.zig` / `opencode_persist.zig` / `zcode_launch.zig` | `sushi launch <agent>`, OpenCode settings persistence, ZCode provider contract | server-http-apis |
+ | `sampler_draw.zig` / `seen_penalty.zig` | the engine's sampled draw as one kernel (temperature, top-k, nucleus, Gumbel-max), host rule, and repeat-penalty helpers | server-http-apis, engine-kernels |
+ | `scheduler.zig` / `scheduler_test.zig` / `scheduler/services.zig` / `scheduler/slot.zig` / `scheduler/prefill_driver.zig` / `scheduler/token_sink.zig` / `scheduler/control_plane.zig` / `scheduler/prefix_ops.zig` / `scheduler/slot_exit.zig` / `scheduler/model_lifecycle.zig` / `scheduler/queue_ops.zig` / `scheduler/inference_loop.zig` / `scheduler/decode_tick.zig` / `scheduler/test_harness.zig` / `generate.zig` / `prefill_job.zig` / `degenerate.zig` / `mtp_plan.zig` / `prefill_plan.zig` / `sampler.zig` / `sampler_test.zig` / `load_clock.zig` / `slot_admission.zig` / `mtp_tick.zig` / `slot_outcome.zig` / `vision_queue.zig` / `mtp_policy.zig` / `mtp_round.zig` / `forward_refusal.zig` | inference thread coordinator & extracted scheduler unit tests (`scheduler_test.zig`), injected `Services` hooks, `Slot`/`SubmitParams` with tagged `ExecPhase`, `Facts`/`ThoughtPoint`, and concrete `FinalizeOps`/`runFinalizeOnce` (host tier), `SlotPrefill` & concrete `PrefillHost`/`PrefillSlot`/`PrefillHooks` prefill phase driver, token sink & decode guards, concrete `AdminQueue`/`ShutdownGate`/`RearmState` control-plane queue & residency/budgets/GPU warm, concrete `PrefixHost`/`PrefixSlot`/`PrefixHooks`/`CullTarget` prefix commit/write-through/restore (`prefix_ops.zig`), explicit 3-stage slot exit pipeline (`commitOrSpill -> recordOutcome -> recycleSlot`, `finalizeSlotOnce`, `cullDecodingWith`, `cleanupSlot` in `slot_exit.zig`), `ModelRuntime` lifecycle owner & on-demand cold model load/unload & prefix-admin RPCs (`model_lifecycle.zig`), request submission/completion/cleanup queues, shutdown/gauges, pending admission, slot drain & live KV/token metrics (`queue_ops.zig`), inference-thread main loop, prefill unit scheduling, decode fairness & hosted narrow ticks (`inference_loop.zig`), decode tick bucketing, single-slot & batched decode kernels (`decode_tick.zig`), extracted test scaffolding (`test_harness.zig`), batching, admission, load bills, `[load]` clock, generation, resumable `PrefillJob` & init/generate runners (`prefill_job.zig`), MTP policy/rounds/plan, stop loop, prefill plan, sampler (`sampler.zig`, unit tests in `sampler_test.zig`), memory refusal text | server-lifecycle |
+diff --git a/scripts/lint/text_layer_import.zig b/scripts/lint/text_layer_import.zig
+index 9ecf4b1..cdc2b94 100644
+--- a/scripts/lint/text_layer_import.zig
++++ b/scripts/lint/text_layer_import.zig
+@@ -6,7 +6,7 @@
+ //! Strict topological ranks (every internal `src/text/*` edge must satisfy `src_rank > dst_rank`):
+ //!   Rank 0 (pure leaves — zero `src/text/*` imports):
+ //!     - std-only / zero-import leaves (forbid ALL `.zig` imports):
+-//!       `utf8_seq.zig`, `regex.zig`, `pretok_json.zig`,
++//!       `utf8_seq.zig`, `regex.zig`, `gbnf.zig`, `pretok_json.zig`,
+ //!       `tokenizer_unicode.zig`, `tokenizer_nfc_tables.zig`
+ //!     - host-only cache leaf (allows only `src/cache_stats.zig`):
+ //!       `segment_cache.zig`
+@@ -50,6 +50,7 @@ const Layer = struct {
+ const layers = [_]Layer{
+     .{ .path = "src/text/utf8_seq.zig", .rank = 0, .kind = .std_only },
+     .{ .path = "src/text/regex.zig", .rank = 0, .kind = .std_only },
++    .{ .path = "src/text/gbnf.zig", .rank = 0, .kind = .std_only },
+     .{ .path = "src/text/pretok_json.zig", .rank = 0, .kind = .std_only },
+     .{ .path = "src/text/tokenizer_unicode.zig", .rank = 0, .kind = .std_only },
+     .{ .path = "src/text/tokenizer_nfc_tables.zig", .rank = 0, .kind = .std_only },
+diff --git a/src/chat_completions.zig b/src/chat_completions.zig
+index 95478f1..d0cbf6a 100644
+--- a/src/chat_completions.zig
++++ b/src/chat_completions.zig
+@@ -51,6 +51,49 @@ fn continueFinalMessageRequested(req: request_fields.Checked(.chat), messages: [
+     return chat_mod.continuationRequested(messages);
+ }
+ 
++/// llama.cpp's `POST /apply-template`: the prompt `/v1/chat/completions` gives these `messages`, as the text
++/// `/completion` takes, each image's placeholder token written as llama.cpp's media marker. Video and audio have
++/// no marker, so a message carrying either is refused.
++pub fn handleApplyTemplate(allocator: std.mem.Allocator, stream: *Conn, body: []const u8, lm: *LoadedModel) !void {
++    const config = lm.config.?;
++    const parsed = (try request_ingress.parseBodyObject(allocator, stream, body, "/apply-template", false)) orelse return;
++    defer parsed.deinit();
++    const req = (try request_ingress.checkFields(.chat, allocator, stream, parsed.object, "/apply-template", false)) orelse return;
++    var wire = request_media.WireMessages.init(allocator);
++    defer wire.deinit();
++    try request_media.readOpenAiMessages(&wire, if (parsed.object.get("messages")) |m| m.array.items else &.{}, request_media.visionPreprocFromConfig(config));
++    // The markers take the render's order and a client lists its images in its own: a message with images that the
++    // model's order moves (a DeepSeek-V4.1 tool result) would give them to the wrong markers.
++    var sent = std.ArrayList(usize).empty;
++    defer sent.deinit(allocator);
++    for (wire.messages.items) |m| if (m.images) |im| try sent.append(allocator, @intFromPtr(im.ptr));
++    chat_mod.orderMessages(config.model_type, wire.messages.items);
++    var at: usize = 0;
++    for (wire.messages.items) |m| if (m.images) |im| {
++        if (sent.items[at] != @intFromPtr(im.ptr))
++            return http_conn.sendErrorResponse(allocator, stream, "400 Bad Request", "invalid_request_error", "this model renders a message with images out of the order sent: send it to /v1/chat/completions", 400);
++        at += 1;
++    };
++    for (wire.messages.items) |m| if (m.videos != null or m.audio != null)
++        return http_conn.sendErrorResponse(allocator, stream, "400 Bad Request", "invalid_request_error", "/apply-template renders text and images only: send video and audio to /v1/chat/completions", 400);
++    if (wire.media.refusal()) |fault| return http_conn.sendErrorResponse(allocator, stream, fault.status(), fault.errorType(), fault.text(), fault.code());
++    const n_images = wire.media.n_images;
++    const pad = request_media.imagePadText(lm);
++    if (n_images > 0 and pad == null)
++        return http_conn.sendErrorResponse(allocator, stream, "400 Bad Request", "invalid_request_error", "this model takes no image as loaded: launch it with its vision tower", 400);
++    const effort_snap = effort_mod.snapshot();
++    const thinking = request_policy.chatThinking(req, null, config, &effort_snap);
++    const render_config = request_policy.renderConfigFor(lm.chat_config.?, req.templateKwarg("preserve_thinking"), model_settings.preserve_thinking_flag, config.overrides.preserve_thinking);
++    const rendered = try chat_mod.renderChatTemplate(allocator, wire.messages.items, &render_config, null, null, thinking.enable, thinking.template, false);
++    defer allocator.free(rendered);
++    const prompt = if (n_images == 0) try allocator.dupe(u8, rendered) else try request_media.swapMedia(allocator, rendered, pad.?, request_media.media_marker, n_images) orelse
++        return http_conn.sendErrorResponse(allocator, stream, "400 Bad Request", "invalid_request_error", "the rendered prompt does not hold one image placeholder per image (an image in a system message, or placeholder text in the content)", 400);
++    defer allocator.free(prompt);
++    const out = try std.fmt.allocPrint(allocator, "{{\"prompt\":{f}}}", .{json_text.Str{ .s = prompt }});
++    defer allocator.free(out);
++    try http_conn.sendResponse(stream, "200 OK", "application/json", out);
++}
++
+ pub fn handleChatCompletions(
+     allocator: std.mem.Allocator,
+     stream: *Conn,
+diff --git a/src/cli_flags.zig b/src/cli_flags.zig
+index 810ba03..cbb4407 100644
+--- a/src/cli_flags.zig
++++ b/src/cli_flags.zig
+@@ -127,6 +127,7 @@ pub const LaunchArgs = struct {
+     ssd_budget_bytes: u64 = 0,
+     loop: loop_spec.LoopSpec = .{},
+     ban_script_flag: ?script_ban.Script = null,
++    slot_save_path: ?[]const u8 = null,
+     run_opts: cli_mod.ReplOptions = .{},
+ 
+     pub fn launchServe(self: *const LaunchArgs) LaunchServe {
+@@ -629,9 +630,13 @@ pub fn tryParseLaunchArgs(
+                 .ban_script => {
+                     i += 1;
+                     out.ban_script_flag = script_ban.Script.parse(args[i]) orelse {
+-                        return .{ .refused = ParseDiagnostic.fmt(.bad_value, "--ban-script: expected one of {{off, cjk}}; got '{s}'", .{args[i]}) };
++                        return .{ .refused = ParseDiagnostic.fmt(.bad_value, "--ban-script: expected one of {{off, cjk, ascii, chars, glyphs}}; got '{s}'", .{args[i]}) };
+                     };
+                 },
++                .slot_save_path => {
++                    i += 1;
++                    out.slot_save_path = args[i];
++                },
+             }
+         } else if (removedFlagRefusal(arg)) |line| {
+             return .{ .refused = ParseDiagnostic.fmt(.removed_flag, "{s}", .{line}) };
+@@ -764,6 +769,7 @@ pub fn tryValidateAndFinalize(
+     server_state.mcp_root_locked = parsed.mcp_root != null;
+     server_state.fast_model_flag = parsed.fast_model_flag;
+     server_state.ban_script_flag = parsed.ban_script_flag;
++    server_state.slot_save_path = parsed.slot_save_path;
+     pinLaunchFlags(.{
+         .ctx_size = parsed.ctx_size,
+         .kv_quant = if (parsed.kv_quant_flag) |q| q.wireName() else null,
+@@ -1708,6 +1714,13 @@ test "launch flags: --mcp-root sets server_state.mcp_root_locked/flag and pins l
+     }
+ }
+ 
++test "launch flags: --slot-save-path names the folder of the saved slots, and no flag leaves the route off" {
++    const given = tryParseLaunchArgs(std.testing.allocator, std.testing.io, &.{ "sushi", "--slot-save-path", "/tmp/slots" }, 1);
++    try std.testing.expectEqualStrings("/tmp/slots", given.ok.slot_save_path.?);
++    const none = tryParseLaunchArgs(std.testing.allocator, std.testing.io, &.{"sushi"}, 1);
++    try std.testing.expect(none.ok.slot_save_path == null);
++}
++
+ test "launch flags: --ban-script parses off|cjk, rejects invalid values, and pins server.ban_script" {
+     const a = std.testing.allocator;
+     const saved_locks = model_settings_mod.launch_locks;
+diff --git a/src/completions.zig b/src/completions.zig
+index 0432e9a..99b1c23 100644
+--- a/src/completions.zig
++++ b/src/completions.zig
+@@ -22,6 +22,9 @@ const bills_policy = @import("billing/policy.zig");
+ const io_util = @import("io_util.zig");
+ const sampler = @import("sampler.zig");
+ const server_state = @import("server_state.zig");
++const request_media = @import("request_media.zig");
++const chat_mod = @import("chat.zig");
++const prefix_cache_mod = @import("prefix_cache.zig");
+ 
+ const Conn = http_conn.Conn;
+ const Tokenizer = tokenizer_mod.Tokenizer;
+@@ -50,6 +53,8 @@ const CompletionPrompt = union(enum) {
+     text: []const u8,
+     /// Caller frees.
+     ids: []u32,
++    /// llama.cpp's `{"prompt_string", "multimodal_data"}`: each item an image, base64 or a data URL.
++    media: struct { text: []const u8, data: []const std.json.Value },
+     invalid: []const u8,
+     missing,
+ };
+@@ -72,13 +77,21 @@ fn parseCompletionTokenIds(allocator: std.mem.Allocator, items: []const std.json
+ }
+ 
+ /// `/v1/completions` `prompt`: a string or token ids (OpenAI's `int[]`, what lm-eval sends),
+-/// either also as a one-item list (`string | string[] | int[] | int[][]`). Deeper nesting is
+-/// rejected with `.invalid`; a real batch is a named 400, like `n`.
++/// either also as a one-item list (`string | string[] | int[] | int[][]`), or llama.cpp's
++/// `{"prompt_string", "multimodal_data"}`. Deeper nesting is rejected with `.invalid`; a real batch is a named 400, like `n`.
+ fn parseCompletionPrompt(allocator: std.mem.Allocator, v: ?std.json.Value, vocab_size: u32) !CompletionPrompt {
+     const val = v orelse return .missing;
+     switch (val) {
+         .null => return .missing,
+         .string => |s| return .{ .text = s },
++        .object => |o| {
++            const text = o.get("prompt_string") orelse return .missing;
++            if (text != .string) return .{ .invalid = "'prompt.prompt_string' must be a string" };
++            const data = o.get("multimodal_data") orelse return .{ .text = text.string };
++            if (data != .array) return .{ .invalid = "'prompt.multimodal_data' must be a list of base64 images" };
++            for (data.array.items) |d| if (d != .string) return .{ .invalid = "'prompt.multimodal_data' must be a list of base64 images" };
++            return if (data.array.items.len == 0) .{ .text = text.string } else .{ .media = .{ .text = text.string, .data = data.array.items } };
++        },
+         .array => |arr| {
+             if (arr.items.len == 0) return .{ .invalid = "'prompt' is empty" };
+             if (arr.items[0] == .string) {
+@@ -101,11 +114,14 @@ fn echoRejectReason(req: request_fields.Checked(.completions)) ?[]const u8 {
+     return "'echo' is not supported: the prompt is not echoed";
+ }
+ 
++/// `llama_cpp` is `/completion`, llama.cpp's own route: a text prompt's special-token spellings are tokens (it is a
++/// rendered template, `/apply-template`'s), and a stream sends llama.cpp's chunks.
+ pub fn handleCompletions(
+     allocator: std.mem.Allocator,
+     stream: *Conn,
+     body: []const u8,
+     lm: *LoadedModel,
++    llama_cpp: bool,
+ ) !void {
+     const tok = lm.tokenizer.?;
+     const config = lm.config.?;
+@@ -134,10 +150,16 @@ pub fn handleCompletions(
+             return;
+         },
+         .text, .ids => {},
++        .media => if (!llama_cpp) {
++            log.warn("POST /v1/completions -> 400 (multimodal_data)\n", .{});
++            try http_conn.sendErrorResponse(allocator, stream, "400 Bad Request", "invalid_request_error", "'prompt.multimodal_data' is read on /completion only", 400);
++            return;
++        },
+     }
+ 
+     const requested_max_tokens = req.requestedMaxTokens();
+-    const max_tokens: u32 = request_policy.resolveRequestMaxTokens(
++    // `n_predict: 0` is the shortest request there is: every request decodes a token.
++    const max_tokens: u32 = if (req.promptOnly()) 1 else request_policy.resolveRequestMaxTokens(
+         requested_max_tokens,
+         request_policy.filledMaxTokens(config),
+     );
+@@ -175,13 +197,21 @@ pub fn handleCompletions(
+     switch (prompt) {
+         .text => |s| log.info("  > \"{s}{s}\"\n", .{ s[0..@min(s.len, 80)], if (s.len > 80) "..." else "" }),
+         .ids => |ids| log.info("  > [{d} token ids]\n", .{ids.len}),
++        .media => |m| log.info("  > \"{s}{s}\" with {d} images\n", .{ m.text[0..@min(m.text.len, 80)], if (m.text.len > 80) "..." else "", m.data.len }),
+         else => unreachable,
+     }
+ 
++    var media = request_media.RequestMedia.init(allocator);
++    defer media.deinit();
++    const marked = if (prompt == .media) (try readMedia(allocator, stream, lm, prompt.media.text, prompt.media.data, &media)) orelse return else null;
++    defer if (marked) |t| allocator.free(t);
++    const msgs = [_]chat_mod.Message{.{ .role = "user", .content = "", .images = if (marked != null) media.imagesSlice(0) else null }};
++
+     // Tokenize prompt directly (no chat template); token ids are taken as sent.
+     var prompt_ids = switch (prompt) {
+-        .text => |s| blk: {
+-            const piece = try tok.encodeRequest(allocator, s);
++        .text, .media => blk: {
++            const s = marked orelse prompt.text;
++            const piece = try if (llama_cpp) tok.encode(allocator, s) else tok.encodeRequest(allocator, s);
+             defer allocator.free(piece);
+             break :blk try withTextPromptBos(allocator, config, piece);
+         },
+@@ -189,6 +219,9 @@ pub fn handleCompletions(
+         else => unreachable,
+     };
+     defer allocator.free(prompt_ids);
++    // Taken before the images expand the prompt: what a saved slot brings back.
++    const slot_file = if (marked != null and server_state.slot_save_path != null) try slotFile(allocator, prompt_ids, msgs[0].images.?) else null;
++    defer if (slot_file) |f| allocator.free(f);
+ 
+     var armed: request_ingress.ArmedRequest = .{};
+     defer armed.deinit(allocator);
+@@ -197,6 +230,7 @@ pub fn handleCompletions(
+         .lm = lm,
+         .tok = tok,
+         .config = config,
++        .messages = if (marked != null) &msgs else null,
+         .prompt_ids = &prompt_ids,
+         .reject_empty_prompt = true,
+         .max_tokens = max_tokens,
+@@ -208,7 +242,9 @@ pub fn handleCompletions(
+         .enable_mtp = enable_mtp_req,
+         .req_id = req_id,
+         .log_admitted = false,
++        .grammar = req.text("grammar") orelse "",
+     }, &armed)) return;
++    if (slot_file) |f| if (lm.prefix_cache) |*hc| hc.holdSlotMedia(stream.io, prompt_ids, prefix_cache_mod.chainKey(armed.media.chain), f);
+ 
+     const skip_special = req.flag("ignore_eos") orelse false;
+     const job: stream_pump.StreamJobParams = .{
+@@ -229,9 +265,11 @@ pub fn handleCompletions(
+         .keep_ids = prompt == .ids,
+         .return_progress = return_progress,
+         .top_logprobs = top_logprobs,
++        .deferred_media = armed.takeMediaForSlot(),
++        .media_chain = armed.media.chain,
+     };
+     if (is_stream) {
+-        handleStreamingCompletion(allocator, stream, job, skip_special, include_usage) catch |err| {
++        handleStreamingCompletion(allocator, stream, job, skip_special, include_usage, llama_cpp) catch |err| {
+             log.err("  -> streaming error: {}\n", .{err});
+             generation_stream.sendGenerationError(allocator, stream, err, .completions) catch {};
+         };
+@@ -243,6 +281,174 @@ pub fn handleCompletions(
+     }
+ }
+ 
++/// `/completion`'s `multimodal_data` decoded into `media`, and `text` with each marker made the placeholder token a
++/// template writes for an image, as `/v1/chat/completions` tokenizes it. Null once a 400 is sent.
++fn readMedia(allocator: std.mem.Allocator, stream: *Conn, lm: *LoadedModel, text: []const u8, data: []const std.json.Value, media: *request_media.RequestMedia) !?[]u8 {
++    const pad = request_media.imagePadText(lm) orelse {
++        try http_conn.sendErrorResponse(allocator, stream, "400 Bad Request", "invalid_request_error", "'prompt.multimodal_data': this model takes no image as loaded, launch it with its vision tower", 400);
++        return null;
++    };
++    const slot = try media.openImages();
++    const vp = request_media.visionPreprocFromConfig(lm.config.?);
++    for (data, 0..) |d, i| {
++        const url = if (std.mem.startsWith(u8, d.string, "data:")) try allocator.dupe(u8, d.string) else try std.mem.concat(allocator, u8, &.{ "data:image/*;base64,", d.string });
++        defer allocator.free(url);
++        _ = media.addImage(slot, url, vp, .{ .list = "prompt.multimodal_data", .index = i });
++    }
++    if (media.refusal()) |fault| {
++        try http_conn.sendErrorResponse(allocator, stream, fault.status(), fault.errorType(), fault.text(), fault.code());
++        return null;
++    }
++    return try request_media.swapMedia(allocator, text, request_media.media_marker, pad, data.len) orelse {
++        try http_conn.sendErrorResponse(allocator, stream, "400 Bad Request", "invalid_request_error", "'prompt.prompt_string' must hold one " ++ request_media.media_marker ++ " per 'multimodal_data' item", 400);
++        return null;
++    };
++}
++
++/// A saved slot that holds images (`slots.zig`): `slot_magic`, the prompt as `/completion` tokenized it (one
++/// placeholder token per image), then each image's `detail` and file bytes, which a restore plans again as a request's
++/// image. A slot of text is its ids alone, and no id is a magic. `legacy_slot_magic` files also carried a plan, which
++/// is not read.
++pub const slot_magic: u32 = 0x3254_4c53;
++const legacy_slot_magic: u32 = 0x544f_4c53;
++/// The largest slot file a save writes and a restore reads.
++pub const slot_file_max = 256 << 20;
++
++pub fn isMediaSlot(file: []const u8) bool {
++    if (file.len < 4) return false;
++    const m = std.mem.readInt(u32, file[0..4], .little);
++    return m == slot_magic or m == legacy_slot_magic;
++}
++
++/// Null when an image is not held as its file (nothing a restore could plan again) or the file passes `slot_file_max`.
++fn slotFile(allocator: std.mem.Allocator, ids: []const u32, images: []const chat_mod.ImageData) !?[]u8 {
++    var len: usize = 4 * (3 + ids.len);
++    for (images) |im| {
++        if (!im.undecoded) return null;
++        len += 8 + im.pixels.len;
++    }
++    if (len >= slot_file_max) return null;
++    const out = try allocator.alloc(u8, len);
++    var w: std.Io.Writer = .fixed(out);
++    w.writeInt(u32, slot_magic, .little) catch unreachable;
++    w.writeInt(u32, @intCast(ids.len), .little) catch unreachable;
++    for (ids) |id| w.writeInt(u32, id, .little) catch unreachable;
++    w.writeInt(u32, @intCast(images.len), .little) catch unreachable;
++    for (images) |im| {
++        w.writeInt(u32, @intFromEnum(im.detail), .little) catch unreachable;
++        w.writeInt(u32, @intCast(im.pixels.len), .little) catch unreachable;
++        w.writeAll(im.pixels) catch unreachable;
++    }
++    return out;
++}
++
++const SavedImage = struct { detail: chat_mod.ImageDetail, bytes: []const u8 };
++
++/// `slotFile` read back; the images borrow `file`. The caller frees both slices.
++fn readSlotFile(allocator: std.mem.Allocator, file: []const u8) !struct { ids: []u32, images: []SavedImage } {
++    var r: std.Io.Reader = .fixed(file);
++    const legacy = switch (try r.takeInt(u32, .little)) {
++        slot_magic => false,
++        legacy_slot_magic => true,
++        else => return error.EndOfStream,
++    };
++    const n_ids = try r.takeInt(u32, .little);
++    if (n_ids > file.len / 4) return error.EndOfStream;
++    const ids = try allocator.alloc(u32, n_ids);
++    errdefer allocator.free(ids);
++    for (ids) |*id| id.* = try r.takeInt(u32, .little);
++    const n_images = try r.takeInt(u32, .little);
++    if (n_images > file.len / 8) return error.EndOfStream;
++    const images = try allocator.alloc(SavedImage, n_images);
++    errdefer allocator.free(images);
++    for (images) |*im| {
++        // A legacy image: width, height, grid_h, grid_w and an `undecoded` word, which was always 1.
++        if (legacy) {
++            _ = try r.take(16);
++            if (try r.takeInt(u32, .little) != 1) return error.EndOfStream;
++        }
++        const detail = std.enums.fromInt(chat_mod.ImageDetail, try r.takeInt(u32, .little)) orelse return error.EndOfStream;
++        im.* = .{ .detail = detail, .bytes = try r.take(try r.takeInt(u32, .little)) };
++    }
++    if (r.bufferedLen() != 0) return error.EndOfStream;
++    return .{ .ids = ids, .images = images };
++}
++
++/// llama.cpp's restore of a slot that holds images: its prompt run again for one token with its images, planned and
++/// placed as `/completion` places them, so the prefix cache gives the state back or computes it once more. A model
++/// loaded without its tower restores the text before the first image, as a slot of ids does. Answers the length
++/// restored in tokens, or null once an error is sent.
++pub fn restoreSlot(allocator: std.mem.Allocator, stream: *Conn, lm: *LoadedModel, file: []const u8) !?usize {
++    const config = lm.config.?;
++    const tok = lm.tokenizer.?;
++    const saved = readSlotFile(allocator, file) catch |err| {
++        if (err == error.OutOfMemory) return err;
++        try http_conn.sendErrorResponse(allocator, stream, "400 Bad Request", "invalid_request_error", "That slot file is damaged", 400);
++        return null;
++    };
++    defer allocator.free(saved.images);
++    var ids = saved.ids;
++    defer allocator.free(ids);
++    const vocab = @min(config.vocab_size, tok.definedVocabSize());
++    for (ids) |id| if (id >= vocab) {
++        try http_conn.sendErrorResponse(allocator, stream, "400 Bad Request", "invalid_request_error", "That slot was saved by another model", 400);
++        return null;
++    };
++    // Every placeholder must take an image: one that does not would reach the model as a plain token.
++    const pads = if (config.image_token_id > 0) std.mem.count(u32, ids, &.{config.image_token_id}) else 0;
++    const videos = config.video_token_id > 0 and std.mem.indexOfScalar(u32, ids, config.video_token_id) != null;
++    if (pads != saved.images.len or videos) {
++        try http_conn.sendErrorResponse(allocator, stream, "400 Bad Request", "invalid_request_error", "That slot file is damaged: its prompt does not hold one placeholder per image", 400);
++        return null;
++    }
++    if (request_media.imagePadText(lm) == null) {
++        const n = std.mem.indexOfScalar(u32, ids, config.image_token_id) orelse ids.len;
++        if (n > 0) (try completeIds(allocator, lm, ids[0..n], 1)).deinit(allocator);
++        return n;
++    }
++    var media = request_media.RequestMedia.init(allocator);
++    defer media.deinit();
++    const slot = try media.openImages();
++    const vp = request_media.visionPreprocFromConfig(config);
++    for (saved.images, 0..) |im, i| {
++        const prefix = "data:image/*;base64,";
++        const url = try allocator.alloc(u8, prefix.len + std.base64.standard.Encoder.calcSize(im.bytes.len));
++        defer allocator.free(url);
++        @memcpy(url[0..prefix.len], prefix);
++        _ = std.base64.standard.Encoder.encode(url[prefix.len..], im.bytes);
++        _ = media.addImageWithDetail(slot, url, im.detail, vp, .{ .list = "slot file images", .index = i });
++    }
++    if (media.refusal()) |fault| {
++        try http_conn.sendErrorResponse(allocator, stream, fault.status(), fault.errorType(), fault.text(), fault.code());
++        return null;
++    }
++    const msgs = [_]chat_mod.Message{.{ .role = "user", .content = "", .images = media.imagesSlice(slot) }};
++    // Held as `/completion` holds it, so a legacy file is saved again in today's form.
++    const held = try slotFile(allocator, ids, msgs[0].images.?);
++    defer if (held) |f| allocator.free(f);
++    var armed: request_ingress.ArmedRequest = .{};
++    defer armed.deinit(allocator);
++    if (!try request_ingress.admitAndArm(allocator, stream, .{
++        .route = "/slots",
++        .lm = lm,
++        .tok = tok,
++        .config = config,
++        .messages = &msgs,
++        .prompt_ids = &ids,
++        .max_tokens = 1,
++        .client_max_tokens = true,
++        .sampling = .{},
++        .eos_slice = config.eosTokenSlice(),
++        .enable_drafter = false,
++        .enable_mtp = false,
++        .req_id = request_admission.takeRequestId(),
++        .log_admitted = false,
++    }, &armed)) return null;
++    if (held) |f| if (lm.prefix_cache) |*hc| hc.holdSlotMedia(stream.io, ids, prefix_cache_mod.chainKey(armed.media.chain), f);
++    (try completeIdsWith(allocator, lm, ids, 1, &armed)).deinit(allocator);
++    return ids.len;
++}
++
+ /// The sampling a completions request resolves: the body, then the launch flags,
+ /// then the model's generation config.
+ fn requestSampling(config: *const model_mod.ModelConfig, req: request_fields.Checked(.completions)) sampler.SamplingParams {
+@@ -276,6 +482,11 @@ fn requestSpec(config: *const model_mod.ModelConfig, req: request_fields.Checked
+ /// `handleCompletions` resolves from `{"prompt": ids, "max_tokens": n, "temperature": 0, "ignore_eos": true}`,
+ /// through the same resolution and the same scheduler path.
+ pub fn completeIds(allocator: std.mem.Allocator, lm: *LoadedModel, ids: []const u32, max_tokens: u32) !generate_mod.GenerationResult {
++    return completeIdsWith(allocator, lm, ids, max_tokens, null);
++}
++
++/// `completeIds` of a prompt whose media `armed` placed (`restoreSlot`).
++fn completeIdsWith(allocator: std.mem.Allocator, lm: *LoadedModel, ids: []const u32, max_tokens: u32, armed: ?*request_ingress.ArmedRequest) !generate_mod.GenerationResult {
+     const tok = lm.tokenizer.?;
+     const config = lm.config.?;
+     var body_buf: [96]u8 = undefined;
+@@ -296,7 +507,7 @@ pub fn completeIds(allocator: std.mem.Allocator, lm: *LoadedModel, ids: []const
+     const enable_mtp = request_admission.admitMtpForCtx(spec_request.mtp, ids.len);
+     const spec = request_admission.requestSpecModes(spec_request.drafter, enable_mtp, lm.dflash != null, request_admission.mtpCapable(lm), sampling);
+ 
+-    return generation_stream.nonStreamingViaScheduler(allocator, server_state.global_scheduler.?, lm, tok, ids, ids, request_policy.clampMaxTokens(max_tokens, true, ids.len, effective_ctx), sampling, requestEosSlice(config, req), 0, false, false, spec.use_drafter, spec.use_mtp, spec_request.allow_batch_mtp, request_admission.getTimeoutNs(), null, &.{}, request_parse.requestCacheKey(root), request_parse.parseKvQuantOverride(root), null, .{ .stops = &.{}, .completion_skip_special = true, .keep_ids = true }, null, null);
++    return generation_stream.nonStreamingViaScheduler(allocator, server_state.global_scheduler.?, lm, tok, ids, ids, request_policy.clampMaxTokens(max_tokens, true, ids.len, effective_ctx), sampling, requestEosSlice(config, req), 0, false, false, spec.use_drafter, spec.use_mtp, spec_request.allow_batch_mtp, request_admission.getTimeoutNs(), if (armed) |a| a.takeMediaForSlot() else null, if (armed) |a| a.media.chain else &.{}, request_parse.requestCacheKey(root), request_parse.parseKvQuantOverride(root), null, .{ .stops = &.{}, .completion_skip_special = true, .keep_ids = true }, null, null);
+ }
+ 
+ fn handleNonStreamingCompletion(
+@@ -699,6 +910,7 @@ fn handleStreamingCompletion(
+     job: stream_pump.StreamJobParams,
+     skip_special: bool,
+     include_usage: bool,
++    llama_cpp: bool,
+ ) !void {
+     const cmpl_id = io_util.nextCompletionId(&server_state.completion_id_counter, io_util.nowMs(stream.io));
+     const created_ts = io_util.nowSecs(stream.io);
+@@ -716,13 +928,18 @@ fn handleStreamingCompletion(
+         model_name: []const u8,
+         skip_special: bool,
+         return_progress: bool,
++        llama_cpp: bool,
+         req_id: u64,
+         stream_buf: *CompletionStreamBuffer,
+         progress: stream_pump.ProgressTracker,
+         text_offset: usize = 0,
+ 
+         pub fn emitProgress(self: *@This(), total: u64, cache: u64, processed: u64, time_ms: u64) !void {
+-            try generation_stream.sendCompletionProgressChunk(self.allocator, self.stream, self.cmpl_id, self.created_ts, self.model_name, total, cache, processed, time_ms);
++            if (!self.llama_cpp) return generation_stream.sendCompletionProgressChunk(self.allocator, self.stream, self.cmpl_id, self.created_ts, self.model_name, total, cache, processed, time_ms);
++            // llama.cpp reports once the cache is read: a client reads `cache` off the first chunk it gets.
++            if (processed == 0) return;
++            var buf: [192]u8 = undefined;
++            try sendCompletionSseData(self.stream, std.fmt.bufPrint(&buf, "{{\"content\":\"\",\"stop\":false,\"prompt_progress\":{{\"total\":{d},\"cache\":{d},\"processed\":{d},\"time_ms\":{d}}}}}", .{ total, cache, processed, time_ms }) catch unreachable, true);
+         }
+ 
+         pub fn onOpen(self: *@This()) !void {
+@@ -762,7 +979,13 @@ fn handleStreamingCompletion(
+             defer out.deinit();
+             var jw = JsonWriter.init(&out.writer);
+             (struct {
+-                fn write(j: *JsonWriter, scratch: std.mem.Allocator, id: i64, ts: i64, model: []const u8, txt: []const u8, lp: []const u8) (std.Io.Writer.Error || std.mem.Allocator.Error)!void {
++                fn write(j: *JsonWriter, scratch: std.mem.Allocator, id: i64, ts: i64, model: []const u8, txt: []const u8, lp: []const u8, llama: bool) (std.Io.Writer.Error || std.mem.Allocator.Error)!void {
++                    if (llama) {
++                        try j.beginObject();
++                        try j.fieldGenerated("content", scratch, txt);
++                        try j.fieldRaw("stop", "false");
++                        return j.endObject();
++                    }
+                     try writeCompletionChunkHead(j, id, ts, model);
+                     try j.beginArrayField("choices");
+                     try j.beginObject();
+@@ -774,7 +997,7 @@ fn handleStreamingCompletion(
+                     try j.endArray();
+                     try j.endObject();
+                 }
+-            }).write(&jw, self.allocator, self.cmpl_id, self.created_ts, self.model_name, token_text, logprobs_json) catch |err| switch (err) {
++            }).write(&jw, self.allocator, self.cmpl_id, self.created_ts, self.model_name, token_text, logprobs_json, self.llama_cpp) catch |err| switch (err) {
+                 error.WriteFailed => return error.OutOfMemory,
+                 error.OutOfMemory => return error.OutOfMemory,
+             };
+@@ -798,6 +1021,7 @@ fn handleStreamingCompletion(
+         .model_name = job.model_name,
+         .skip_special = skip_special,
+         .return_progress = job.return_progress,
++        .llama_cpp = llama_cpp,
+         .req_id = job.request_id,
+         .stream_buf = &stream_buf,
+         .progress = stream_pump.ProgressTracker.init(job.prompt_ids.len),
+@@ -806,7 +1030,11 @@ fn handleStreamingCompletion(
+     var pr = try stream_pump.runRawTokenPump(allocator, stream, job, &sink);
+     defer pr.deinit(allocator);
+ 
+-    if (!pr.client_gone) {
++    if (llama_cpp and !pr.client_gone) {
++        const stop_type = if (std.mem.eql(u8, pr.finish_reason, "length")) "limit" else if (stream_buf.matched()) "word" else "eos";
++        var buf: [160]u8 = undefined;
++        try sendCompletionSseData(stream, std.fmt.bufPrint(&buf, "{{\"content\":\"\",\"stop\":true,\"stop_type\":\"{s}\",\"tokens_evaluated\":{d},\"tokens_predicted\":{d}}}", .{ stop_type, pr.prompt_tokens, pr.completion_tokens }) catch unreachable, true);
++    } else if (!pr.client_gone) {
+         const final_logprobs_json = if (!pr.stopped) try stream_buf.drainLogprobsJson(allocator, job.tok, sink.text_offset) else try allocator.dupe(u8, "null");
+         defer allocator.free(final_logprobs_json);
+ 
+@@ -858,7 +1086,7 @@ fn handleStreamingCompletion(
+ 
+ test "parseCompletionPrompt: a token-id prompt is a prompt, a batch is a named 400" {
+     const allocator = std.testing.allocator;
+-    const Want = union(enum) { text: []const u8, ids: []const u32, invalid, missing };
++    const Want = union(enum) { text: []const u8, ids: []const u32, media: usize, invalid, missing };
+     const cases = [_]struct { body: []const u8, want: Want }{
+         .{ .body = "{\"prompt\":\"hi\"}", .want = .{ .text = "hi" } },
+         .{ .body = "{\"prompt\":[\"hi\"]}", .want = .{ .text = "hi" } },
+@@ -870,6 +1098,11 @@ test "parseCompletionPrompt: a token-id prompt is a prompt, a batch is a named 4
+         .{ .body = "{\"prompt\":[1,-2]}", .want = .invalid },
+         .{ .body = "{\"prompt\":[1,100]}", .want = .invalid },
+         .{ .body = "{\"prompt\":7}", .want = .invalid },
++        .{ .body = "{\"prompt\":{\"prompt_string\":\"hi\",\"multimodal_data\":[]}}", .want = .{ .text = "hi" } },
++        .{ .body = "{\"prompt\":{\"prompt_string\":\"hi\",\"multimodal_data\":[\"aGk=\"]}}", .want = .{ .media = 1 } },
++        .{ .body = "{\"prompt\":{\"prompt_string\":\"hi\",\"multimodal_data\":[7]}}", .want = .invalid },
++        .{ .body = "{\"prompt\":{\"prompt_string\":7}}", .want = .invalid },
++        .{ .body = "{\"prompt\":{}}", .want = .missing },
+         .{ .body = "{}", .want = .missing },
+     };
+     for (cases) |case| {
+@@ -880,12 +1113,54 @@ test "parseCompletionPrompt: a token-id prompt is a prompt, a batch is a named 4
+         switch (case.want) {
+             .text => |t| try std.testing.expectEqualStrings(t, got.text),
+             .ids => |ids| try std.testing.expectEqualSlices(u32, ids, got.ids),
++            .media => |n| try std.testing.expectEqual(n, got.media.data.len),
+             .invalid => try std.testing.expect(got == .invalid),
+             .missing => try std.testing.expect(got == .missing),
+         }
+     }
+ }
+ 
++test "a saved slot with images reads back the prompt and each image's file, never a plan, and a damaged one is refused" {
++    const a = testing.allocator;
++    const images = [_]chat_mod.ImageData{
++        .{ .pixels = "jpeg", .width = 64, .height = 32, .grid_h = 2, .grid_w = 4, .undecoded = true },
++        .{ .pixels = "png", .width = 16, .height = 16, .grid_h = 1, .grid_w = 1, .undecoded = true, .detail = .low },
++    };
++    const file = (try slotFile(a, &.{ 7, 9, 9, 11 }, &images)).?;
++    defer a.free(file);
++    try testing.expect(isMediaSlot(file));
++    const back = try readSlotFile(a, file);
++    defer a.free(back.ids);
++    defer a.free(back.images);
++    try testing.expectEqualSlices(u32, &.{ 7, 9, 9, 11 }, back.ids);
++    try testing.expectEqual(images.len, back.images.len);
++    for (images, back.images) |want, got| {
++        try testing.expectEqualStrings(want.pixels, got.bytes);
++        try testing.expectEqual(want.detail, got.detail);
++    }
++    try testing.expectError(error.EndOfStream, readSlotFile(a, file[0 .. file.len - 1]));
++    // Decoded pixels carry nothing a restore could plan again: no file is held for them.
++    try testing.expect(try slotFile(a, &.{7}, &.{.{ .pixels = "rgb", .width = 1, .height = 1, .grid_h = 1, .grid_w = 1 }}) == null);
++}
++
++test "a legacy slot file is read for its prompt and files, and one whose image was not its file is refused" {
++    const a = testing.allocator;
++    var buf: [64]u8 = undefined;
++    var w: std.Io.Writer = .fixed(&buf);
++    for ([_]u32{ legacy_slot_magic, 2, 5, 9, 1, 0, 0, 0, 0 }) |v| try w.writeInt(u32, v, .little);
++    const undecoded_at = w.end;
++    for ([_]u32{ 1, 0, 3 }) |v| try w.writeInt(u32, v, .little);
++    try w.writeAll("jpg");
++    const file = w.buffered();
++    const back = try readSlotFile(a, file);
++    defer a.free(back.ids);
++    defer a.free(back.images);
++    try testing.expectEqualSlices(u32, &.{ 5, 9 }, back.ids);
++    try testing.expectEqualStrings("jpg", back.images[0].bytes);
++    buf[undecoded_at] = 0;
++    try testing.expectError(error.EndOfStream, readSlotFile(a, file));
++}
++
+ test "a text prompt opens with BOS only where the model's template opens with it, never with an endoftext BOS" {
+     const a = testing.allocator;
+     var ds = model_mod.ModelConfig{};
+@@ -1044,6 +1319,14 @@ test "completions spec: a request's own switches outrank the model's defaults, a
+ }
+ 
+ test "completions return_progress keeps cache <= processed <= total and stays monotonic when respelling lengthens full_prompt" {
++    try expectProgressStream(false);
++}
++
++test "/completion streams llama.cpp's chunks: no progress before the cache is read, and a last chunk that stops" {
++    try expectProgressStream(true);
++}
++
++fn expectProgressStream(llama_cpp: bool) !void {
+     const a = testing.allocator;
+     var arena_state = std.heap.ArenaAllocator.init(a);
+     defer arena_state.deinit();
+@@ -1110,7 +1393,7 @@ test "completions return_progress keeps cache <= processed <= total and stays mo
+     const t = try std.Thread.spawn(.{}, Driver.run, .{&driver});
+     const prompt: [10]u32 = @splat('a');
+     const eos = [_]u32{eos_id};
+-    handleStreamingCompletion(a, &conn, .{ .lm = &lm, .tok = &tok, .prompt_ids = &prompt, .max_tokens = 8, .sampling = .{}, .eos_token_ids = &eos, .model_name = "m", .return_progress = true, .request_id = 9 }, true, false) catch |e| {
++    handleStreamingCompletion(a, &conn, .{ .lm = &lm, .tok = &tok, .prompt_ids = &prompt, .max_tokens = 8, .sampling = .{}, .eos_token_ids = &eos, .model_name = "m", .return_progress = true, .request_id = 9 }, true, false, llama_cpp) catch |e| {
+         t.join();
+         _ = std.c.close(sv[0]);
+         return e;
+@@ -1131,12 +1414,19 @@ test "completions return_progress keeps cache <= processed <= total and stays mo
+     var last_total: i64 = 0;
+     var last_processed: i64 = 0;
+     var progress_chunks: usize = 0;
++    var stopped = false;
+     var lines = std.mem.splitScalar(u8, wire_buf.items, '\n');
+     while (lines.next()) |line| {
+         if (!std.mem.startsWith(u8, line, "data: {")) continue;
+         const parsed = try std.json.parseFromSlice(std.json.Value, a, line["data: ".len..], .{});
+         defer parsed.deinit();
++        if (llama_cpp) {
++            try testing.expect(!stopped);
++            stopped = parsed.value.object.get("stop").?.bool;
++            if (stopped) try testing.expectEqual(@as(i64, 15), parsed.value.object.get("tokens_evaluated").?.integer);
++        }
+         const pp_val = parsed.value.object.get("prompt_progress") orelse continue;
++        if (llama_cpp) try testing.expect(pp_val.object.get("processed").?.integer > 0);
+         const pp = pp_val.object;
+         const total = pp.get("total").?.integer;
+         const cache = pp.get("cache").?.integer;
+@@ -1149,6 +1439,11 @@ test "completions return_progress keeps cache <= processed <= total and stays mo
+         last_processed = processed;
+         progress_chunks += 1;
+     }
++    if (llama_cpp) {
++        try testing.expect(stopped);
++        try testing.expect(std.mem.indexOf(u8, wire_buf.items, "data: {\"content\":\"o\",\"stop\":false}\n") != null);
++        return testing.expect(std.mem.indexOf(u8, wire_buf.items, "[DONE]") == null);
++    }
+     try testing.expect(progress_chunks >= 2);
+     try testing.expectEqual(@as(i64, 15), last_total);
+     try testing.expectEqual(@as(i64, 15), last_processed);
+@@ -1437,7 +1732,7 @@ test "POST /v1/completions with a prompt that tokenizes to nothing answers 400 b
+     defer _ = std.c.close(sv[1]);
+     var conn: Conn = undefined;
+     Conn.init(&conn, .{ .socket = .{ .handle = sv[0], .address = undefined } }, t.io);
+-    try handleCompletions(a, &conn, "{\"prompt\":\"\",\"max_tokens\":4}", &lm);
++    try handleCompletions(a, &conn, "{\"prompt\":\"\",\"max_tokens\":4}", &lm, false);
+     _ = std.c.close(sv[0]);
+ 
+     var buf: [4096]u8 = undefined;
+@@ -1606,7 +1901,7 @@ test "handleStreamingCompletion catches WriteFailed mid-stream, cancels slot, an
+     const prompt = [_]u32{ 'h', 'i', '!', '?' };
+     const eos = [_]u32{eos_id};
+     // Must return cleanly without propagating WriteFailed to sendGenerationError.
+-    handleStreamingCompletion(a, &conn, .{ .lm = &lm, .tok = &tok, .prompt_ids = &prompt, .max_tokens = 512, .sampling = .{}, .eos_token_ids = &eos, .model_name = "m", .request_id = 77 }, true, true) catch |e| {
++    handleStreamingCompletion(a, &conn, .{ .lm = &lm, .tok = &tok, .prompt_ids = &prompt, .max_tokens = 512, .sampling = .{}, .eos_token_ids = &eos, .model_name = "m", .request_id = 77 }, true, true, false) catch |e| {
+         _ = std.c.close(sv[0]);
+         th.join();
+         return e;
+diff --git a/src/fixtures/help.txt b/src/fixtures/help.txt
+index 731072d..8a4487b 100644
+--- a/src/fixtures/help.txt
++++ b/src/fixtures/help.txt
+@@ -130,8 +130,13 @@ Options:
+                       (otherwise generation_config.json, then 0 = off)
+   --ban-script <opt>  Suppress output tokens of a script at model load: off (default)
+                       or cjk (blocks CJK ideographs, Kana, Bopomofo, and CJK/fullwidth
+-                      punctuation from sampling while leaving prompt tokenization intact;
+-                      outranks model-settings.json `server.ban_script`)
++                      punctuation from sampling while leaving prompt tokenization intact),
++                      ascii (keeps printable-ASCII tokens only), chars (keeps tokens whose
++                      bytes are all in $SUSHI_VOCAB) or glyphs (keeps single-byte tokens
++                      in $SUSHI_VOCAB);
++                      outranks model-settings.json `server.ban_script`
++  --slot-save-path <dir>  Serve llama.cpp's POST /slots/0?action=save|restore,
++                      keeping each saved slot's file in <dir> (default: off)
+   --timeout <n>       Stall timeout in seconds: abort a request after n seconds
+                       WITHOUT producing a token (default: 300, 0=none). A request
+                       that keeps generating never times out, however long it runs.
+diff --git a/src/flag_value.zig b/src/flag_value.zig
+index ccda6e3..7d2c002 100644
+--- a/src/flag_value.zig
++++ b/src/flag_value.zig
+@@ -110,6 +110,7 @@ pub const LaunchFlag = enum {
+     loopcd_ref,
+     loop_exit_cos,
+     ban_script,
++    slot_save_path,
+ };
+ 
+ pub fn launchFlagSpec(flag: LaunchFlag) LaunchFlagSpec {
+@@ -202,6 +203,7 @@ pub fn launchFlagSpec(flag: LaunchFlag) LaunchFlagSpec {
+         .loopcd_ref => .{ .name = "--loopcd-ref", .takes_value = true },
+         .loop_exit_cos => .{ .name = "--loop-exit-cos", .takes_value = true },
+         .ban_script => .{ .name = "--ban-script", .takes_value = true },
++        .slot_save_path => .{ .name = "--slot-save-path", .takes_value = true },
+     };
+ }
+ 
+diff --git a/src/help.zig b/src/help.zig
+index 2500d64..8b40728 100644
+--- a/src/help.zig
++++ b/src/help.zig
+@@ -135,8 +135,13 @@ const shared =
+     \\                      (otherwise generation_config.json, then 0 = off)
+     \\  --ban-script <opt>  Suppress output tokens of a script at model load: off (default)
+     \\                      or cjk (blocks CJK ideographs, Kana, Bopomofo, and CJK/fullwidth
+-    \\                      punctuation from sampling while leaving prompt tokenization intact;
+-    \\                      outranks model-settings.json `server.ban_script`)
++    \\                      punctuation from sampling while leaving prompt tokenization intact),
++    \\                      ascii (keeps printable-ASCII tokens only), chars (keeps tokens whose
++    \\                      bytes are all in $SUSHI_VOCAB) or glyphs (keeps single-byte tokens
++    \\                      in $SUSHI_VOCAB);
++    \\                      outranks model-settings.json `server.ban_script`
++    \\  --slot-save-path <dir>  Serve llama.cpp's POST /slots/0?action=save|restore,
++    \\                      keeping each saved slot's file in <dir> (default: off)
+     \\  --timeout <n>       Stall timeout in seconds: abort a request after n seconds
+     \\                      WITHOUT producing a token (default: 300, 0=none). A request
+     \\                      that keeps generating never times out, however long it runs.
+diff --git a/src/http_routes.zig b/src/http_routes.zig
+index ce29a4e..2217754 100644
+--- a/src/http_routes.zig
++++ b/src/http_routes.zig
+@@ -36,6 +36,10 @@ pub const RouteId = enum {
+     downloads,
+     downloads_cancel,
+     slots_cancel,
++    completion,
++    apply_template,
++    slots,
++    slot,
+     board_messages,
+     board_wait,
+     board_post,
+@@ -135,6 +139,11 @@ pub const table = [_]Spec{
+     .{ .id = .responses, .pattern = "/v1/responses", .allow = "GET, POST", .cross_origin = .ws_upgrade, .text_gen_post = true, .text_gen_get = true },
+     .{ .id = .responses_compact, .pattern = "/v1/responses/compact", .allow = "POST", .cross_origin = .always },
+ 
++    // llama.cpp's own routes: a rendered prompt, its completion, and slot 0.
++    .{ .id = .completion, .pattern = "/completion", .allow = "POST", .text_gen_post = true },
++    .{ .id = .apply_template, .pattern = "/apply-template", .allow = "POST", .tokenize_post = true },
++    .{ .id = .slots, .pattern = "/slots", .allow = "GET, HEAD" },
++
+     // Model discovery, residency, settings, cache, downloads, tools, updates.
+     .{ .id = .models, .pattern = "/v1/models", .allow = "GET, HEAD" },
+     .{ .id = .models_load_preview, .pattern = "/v1/models/load-preview", .allow = "GET, HEAD" },
+@@ -166,11 +175,12 @@ pub const table = [_]Spec{
+     .{ .id = .tools, .pattern = "/v1/tools", .allow = "POST", .admin = true },
+     .{ .id = .update, .pattern = "/v1/update", .allow = "POST", .admin = true },
+ 
+-    // Prefix routes (`/v1/responses/{id}`, `/v1/models/{id}`, `/v1beta/models/{model}:{action}`, `/api/board/workers/{id}/log`).
++    // Prefix routes (`/v1/responses/{id}`, `/v1/models/{id}`, `/v1beta/models/{model}:{action}`, `/api/board/workers/{id}/log`, `/slots/{id}`).
+     .{ .id = .responses_item, .pattern = "/v1/responses/", .match = .prefix, .allow = "GET, HEAD, DELETE", .admin_delete = true, .cross_origin = .always },
+     .{ .id = .models_item, .pattern = "/v1/models/", .match = .prefix, .allow = "GET, HEAD" },
+     .{ .id = .gemini_models, .pattern = "/v1beta/models/", .match = .prefix, .allow = "POST", .text_gen_post = true },
+     .{ .id = .board_worker_log, .pattern = "/api/board/workers/", .match = .prefix, .allow = "GET, HEAD", .admin = true, .cross_origin = .always },
++    .{ .id = .slot, .pattern = "/slots/", .match = .prefix, .allow = "POST", .tokenize_post = true },
+ };
+ 
+ /// Extracts `<id>` from `/api/board/workers/<id>/log` (rejecting empty or multi-segment ids).
+@@ -516,6 +526,10 @@ test "http_routes: isAdminRoute separates admin/mutating/download/board routes f
+         "/props",
+         "/tokenize",
+         "/detokenize",
++        "/completion",
++        "/apply-template",
++        "/slots",
++        "/slots/0",
+         "/v1/chat/completions",
+         "/v1/completions",
+         "/v1/messages",
+diff --git a/src/models_api.zig b/src/models_api.zig
+index 76d4de6..92f46d2 100644
+--- a/src/models_api.zig
++++ b/src/models_api.zig
+@@ -51,6 +51,7 @@ const json_text = @import("text/json_text.zig");
+ const disk_placement = @import("disk_placement.zig");
+ const http_conn = @import("http_conn.zig");
+ const request_policy = @import("request_policy.zig");
++const request_media = @import("request_media.zig");
+ const request_admission = @import("request_admission.zig");
+ const Conn = http_conn.Conn;
+ 
+@@ -1765,7 +1766,8 @@ pub fn handleProps(allocator: std.mem.Allocator, stream: *Conn, lm: *LoadedModel
+     var fast_cfg_buf: [flag_value.MAX_FAST_MODEL_BYTES]u8 = undefined;
+     const fast_model_json = try fast_model.fastModelPropsJson(allocator, resolvePropsFastModel(stream.io, lm.id, &fast_cfg_buf));
+     defer allocator.free(fast_model_json);
+-    const extra_json = try std.fmt.allocPrint(allocator, "{s}{s}{s}{s}{s}{s}{s},\"pack_revision\":{s}", .{ transfer_json, ngram_json, batching_json, settings_json, update_json, fallbacks_json, fast_model_json, revision_json });
++    // `model_path` and `build_info` are llama.cpp's: what a client keys a saved slot by; `media_marker` too.
++    const extra_json = try std.fmt.allocPrint(allocator, "{s}{s}{s}{s}{s}{s}{s},\"pack_revision\":{s},\"model_path\":{f},\"build_info\":\"sushi {s}\",\"media_marker\":\"" ++ request_media.media_marker ++ "\"", .{ transfer_json, ngram_json, batching_json, settings_json, update_json, fallbacks_json, fast_model_json, revision_json, json_text.Str{ .s = lm.path }, update_mod.version });
+     defer allocator.free(extra_json);
+ 
+     const body = try renderPropsBody(allocator, config, ctx_str, active_mem, peak_mem, available_mem, safe_ctx, cache_mem, processKvCacheBytes(), process, memory.json, extra_json);
+diff --git a/src/prefix_cache.zig b/src/prefix_cache.zig
+index 18a6ed8..7c1f5f9 100644
+--- a/src/prefix_cache.zig
++++ b/src/prefix_cache.zig
+@@ -274,6 +274,18 @@ pub const HotPrefixCache = struct {
+     deferred_evicts: std.Deque(Entry) = .empty,
+     /// Byte floor for `restoreWouldPinEntry`; a field so a test can reproduce the live shape.
+     restore_pin_min_bytes: u64 = RESTORE_PIN_MIN_BYTES,
++    /// llama.cpp's slot 0, as `slots.zig` saves it: the prompt of the request committed last, as it was forwarded.
++    /// The inference thread writes it and a connection thread copies it, under `slot_mutex`.
++    slot_ids: std.ArrayList(u32) = .empty,
++    /// `chainKey` of the held slot's media, 0 for none.
++    slot_key: u64 = 0,
++    slot_mutex: std.Io.Mutex = .init,
++    /// The last requests with images that held their slot files (`completions.slotFile`), each with the prompt it was
++    /// forwarded as and its media's `chainKey`: one is saved in place of `slot_ids` when both match the held slot,
++    /// so whichever order requests are admitted and committed in, a file is saved only with the pixels its state
++    /// was computed from. A connection thread writes them, under `slot_mutex`.
++    slot_media: [4]SlotMedia = @splat(.{}),
++    slot_media_next: usize = 0,
+ 
+     pub const CommitMeta = prefix_cache_types.CommitMeta;
+ 
+@@ -294,7 +306,54 @@ pub const HotPrefixCache = struct {
+         };
+     }
+ 
++    /// Inference thread: `ids` is the prompt a commit stands on, `key` its media's `chainKey`. Best effort: a slot
++    /// that was not kept saves empty.
++    pub fn holdSlot(self: *HotPrefixCache, io: std.Io, ids: []const u32, key: u64) void {
++        self.slot_mutex.lockUncancelable(io);
++        defer self.slot_mutex.unlock(io);
++        self.slot_key = key;
++        self.slot_ids.clearRetainingCapacity();
++        self.slot_ids.appendSlice(self.allocator, ids) catch {};
++    }
++
++    pub const SlotFile = struct { bytes: []u8, n: usize };
++    const SlotMedia = struct { key: u64 = 0, ids: std.ArrayList(u32) = .empty, file: std.ArrayList(u8) = .empty };
++
++    /// Connection thread: `file` brings back the prompt `ids`, whose media's `chainKey` is `key`. Best effort, as
++    /// `holdSlot`.
++    pub fn holdSlotMedia(self: *HotPrefixCache, io: std.Io, ids: []const u32, key: u64, file: []const u8) void {
++        self.slot_mutex.lockUncancelable(io);
++        defer self.slot_mutex.unlock(io);
++        const m = &self.slot_media[self.slot_media_next];
++        self.slot_media_next = (self.slot_media_next + 1) % self.slot_media.len;
++        m.key = 0;
++        m.ids.clearRetainingCapacity();
++        m.file.clearRetainingCapacity();
++        m.ids.appendSlice(self.allocator, ids) catch return;
++        m.file.appendSlice(self.allocator, file) catch return;
++        m.key = key;
++    }
++
++    /// The held slot as a file, and its length in tokens: the file held for that prompt and media where there is
++    /// one, else its ids. The caller frees `bytes`.
++    pub fn slotFile(self: *HotPrefixCache, gpa: std.mem.Allocator, io: std.Io) !SlotFile {
++        self.slot_mutex.lockUncancelable(io);
++        defer self.slot_mutex.unlock(io);
++        const ids = self.slot_ids.items;
++        const n = self.slot_media.len;
++        const file = for (0..n) |i| {
++            const m = &self.slot_media[(self.slot_media_next + n - 1 - i) % n];
++            if (m.key != 0 and m.key == self.slot_key and std.mem.eql(u32, ids, m.ids.items)) break m.file.items;
++        } else std.mem.sliceAsBytes(ids);
++        return .{ .bytes = try gpa.dupe(u8, file), .n = ids.len };
++    }
++
+     pub fn deinit(self: *HotPrefixCache) void {
++        self.slot_ids.deinit(self.allocator);
++        for (&self.slot_media) |*m| {
++            m.ids.deinit(self.allocator);
++            m.file.deinit(self.allocator);
++        }
+         // Its request's prefill ended it (`SlotPrefill.reset`): what it holds is the model's state and the tier's pins.
+         std.debug.assert(self.pending_restore == null);
+         for (self.entries.items) |*e| {
+@@ -672,6 +731,39 @@ test "HotPrefixCache: shouldUse gates hybrid by enable_ssm_checkpoints" {
+     try testing.expect(HotPrefixCache.shouldUse(&cfg, true));
+ }
+ 
++fn expectSlotFile(hc: *HotPrefixCache, want: []const u8, n: usize) !void {
++    const got = try hc.slotFile(testing.allocator, std.testing.io);
++    defer testing.allocator.free(got.bytes);
++    try testing.expectEqualSlices(u8, want, got.bytes);
++    try testing.expectEqual(n, got.n);
++}
++
++test "HotPrefixCache: a saved slot is the file held for its prompt and pixels, whatever the order, else its ids" {
++    const io = std.testing.io;
++    var hc = HotPrefixCache.init(testing.allocator, 1);
++    defer hc.deinit();
++    const text = [_]u32{ 1, 2, 3 };
++    const p = [_]u32{ 1, 2, 2, 3 };
++    hc.holdSlot(io, &text, 0);
++    hc.holdSlotMedia(io, &p, 0xa, "file of A");
++    try expectSlotFile(&hc, std.mem.sliceAsBytes(&text), 3);
++    // Two requests with one prompt and same-size images, admitted A then B: whichever commits, its own file is saved.
++    hc.holdSlotMedia(io, &p, 0xb, "file of B");
++    hc.holdSlot(io, &p, 0xa);
++    try expectSlotFile(&hc, "file of A", 4);
++    hc.holdSlot(io, &p, 0xb);
++    try expectSlotFile(&hc, "file of B", 4);
++    // The newest file held for a prompt and its pixels is saved.
++    hc.holdSlotMedia(io, &p, 0xb, "file of B again");
++    try expectSlotFile(&hc, "file of B again", 4);
++    // A commit no file was held for (another route's, or one whose file was pushed out) saves its ids.
++    hc.holdSlot(io, &p, 0xc);
++    try expectSlotFile(&hc, std.mem.sliceAsBytes(&p), 4);
++    for (0..hc.slot_media.len) |i| hc.holdSlotMedia(io, &p, 0x10 + i, "newer");
++    hc.holdSlot(io, &p, 0xa);
++    try expectSlotFile(&hc, std.mem.sliceAsBytes(&p), 4);
++}
++
+ test "HotPrefixCache: spillIdleEntries skips active session_floor entries and spills only past the floor" {
+     const io = std.testing.io;
+     const cpu = mlx.mlx_default_cpu_stream_new();
+diff --git a/src/qwen4/qwen_vision.zig b/src/qwen4/qwen_vision.zig
+index c58712d..f86f885 100644
+--- a/src/qwen4/qwen_vision.zig
++++ b/src/qwen4/qwen_vision.zig
+@@ -198,6 +198,8 @@ pub const QwenVision = struct {
+     eval_per_block: bool = true,
+     /// `ATTN_QUERY_ROWS`; a test lowers it to take several chunks on a small image.
+     attn_rows: u32 = ATTN_QUERY_ROWS,
++    /// Attention through the fused kernel where one serves the head dimension; a test turns it off to compare.
++    fused_attn: bool = true,
+ 
+     depth: u32,
+     hidden: u32,
+@@ -416,6 +418,11 @@ pub const QwenVision = struct {
+ 
+     /// nn.GELU(approx="tanh"): 0.5·x·(1+tanh(√(2/π)·(x+0.044715·x³))).
+     fn geluTanh(self: *QwenVision, x: mlx.mlx_array) !mlx.mlx_array {
++        if (self.own) if (try mlx.engine.fusedChain(mlx.engine.chains.gelu_tanh, self.s, &.{x})) |y| return y;
++        return self.geluTanhOps(x);
++    }
++
++    fn geluTanhOps(self: *QwenVision, x: mlx.mlx_array) !mlx.mlx_array {
+         const c_coeff = try self.bf16Scalar(0.7978845608028654);
+         defer _ = mlx.mlx_array_free(c_coeff);
+         const c_inner = try self.bf16Scalar(0.044715);
+@@ -799,6 +806,7 @@ pub const QwenVision = struct {
+         defer _ = mlx.mlx_array_free(q_rope);
+         const k_rope = try self.applyVisionRope(parts[1], cos, sin, n, hd);
+         defer _ = mlx.mlx_array_free(k_rope);
++        if (try self.fusedAttention(n)) return self.fused(blk, .{ q_rope, k_rope, parts[2] }, n);
+ 
+         // [N, heads, hd] → [heads, N, hd], in fp32 to mirror the reference's
+         // fused SDPA (bf16 in/out, fp32 internal accumulation). Computing the
+@@ -874,6 +882,48 @@ pub const QwenVision = struct {
+         return self.denseLinear(flat, blk.proj_w, blk.proj_b, blk.proj_q);
+     }
+ 
++    var unfused_env: ?bool = null;
++    fn visionUnfused() bool {
++        return io_util.diagEnvOnCached(&unfused_env, "SUSHI_VISION_UNFUSED");
++    }
++
++    fn fusedAttention(self: *QwenVision, n: c_int) !bool {
++        if (!self.fused_attn or n <= 8 or visionUnfused()) return false;
++        if (!self.own) return true;
++        const attn = @import("../tensor/attention.zig");
++        return attn.canServe(try @import("../tensor/matmul.zig").gpu(), .{
++            .q_len = @intCast(n),
++            .k_len = @intCast(n),
++            .heads = self.heads,
++            .kv_heads = self.heads,
++            .q_dim = self.head_dim,
++            .v_dim = self.head_dim,
++            .dtype = .bfloat16,
++            .mask = .none,
++        });
++    }
++
++    /// The fused kernel keeps scores, softmax and context in f32 over bf16 q, k and v, as the reference's SDPA does.
++    fn fused(self: *QwenVision, blk: QBlock, qkv: [3]mlx.mlx_array, n: c_int) !mlx.mlx_array {
++        const shape = [_]c_int{ 1, n, self.headsC(), @intCast(self.head_dim) };
++        const perm = [_]c_int{ 0, 2, 1, 3 };
++        var h: [3]mlx.mlx_array = .{ mlx.mlx_array_new(), mlx.mlx_array_new(), mlx.mlx_array_new() };
++        defer for (h) |a| {
++            _ = mlx.mlx_array_free(a);
++        };
++        for (qkv, &h) |src, *dst| {
++            try mlx.check(mlx.mlx_reshape(dst, src, &shape, 4, self.s));
++            try mlx.check(mlx.mlx_transpose_axes(dst, dst.*, &perm, 4, self.s));
++        }
++        const scale = 1.0 / @sqrt(@as(f32, @floatFromInt(self.head_dim)));
++        var o = mlx.mlx_array_new();
++        defer _ = mlx.mlx_array_free(o);
++        try mlx.check(mlx.mlx_fast_scaled_dot_product_attention(&o, h[0], h[1], h[2], scale, "", .{ .ctx = null }, .{ .ctx = null }, false, self.s));
++        try mlx.check(mlx.mlx_transpose_axes(&o, o, &perm, 4, self.s));
++        try mlx.check(mlx.mlx_reshape(&o, o, &[_]c_int{ n, @intCast(self.hidden) }, 2, self.s));
++        return self.denseLinear(o, blk.proj_w, blk.proj_b, blk.proj_q);
++    }
++
+     /// Patch counts whose blocks (N rows) and merger (N/4) reach every plan the engine picks for the tower's products:
+     /// the vector kernels, split-K and whole tiles, N aligned and not; and a two-group video for the join.
+     const warm_patches = [_]u32{ 4, 16, 60, 64, 256, 1020, 1024 };
+@@ -888,7 +938,7 @@ pub const QwenVision = struct {
+     pub fn warmEngine(self: *QwenVision) !void {
+         if (!self.own or self.blocks.len == 0) return;
+         var key_buf: [96]u8 = undefined;
+-        const key = std.fmt.bufPrint(&key_buf, "{s}/{d}.{d}.{d}.{d}.{d}/w2", .{ if (self.blocks[0].qkv_q != null) "q8" else "bf16", self.hidden, self.heads, self.intermediate, self.merge, self.out_hidden }) catch return error.TensorShape;
++        const key = std.fmt.bufPrint(&key_buf, "{s}/{d}.{d}.{d}.{d}.{d}/w3", .{ if (self.blocks[0].qkv_q != null) "q8" else "bf16", self.hidden, self.heads, self.intermediate, self.merge, self.out_hidden }) catch return error.TensorShape;
+         const cooler_pipelines = @import("../arch/cooler_pipelines.zig");
+         if (cooler_pipelines.takeVisionWarmMarker(key)) return;
+         warms += 1;
+@@ -1890,6 +1940,96 @@ test "qwen vision: the requantized tower stays within bf16's drift of the bf16 t
+     try std.testing.expect(g.cos > 0.998);
+ }
+ 
++test "qwen vision: on Sushi Cooler fused attention stays within the requantized tower's drift at 4,096 patches" {
++    try mlx.requireGpu();
++    const a = std.testing.allocator;
++    const io = std.testing.io;
++    var dir_buf: [std.fs.max_path_bytes]u8 = undefined;
++    const dir = try @import("../test_models.zig").packPath(&dir_buf, "corysus/Qwen4-35B-A3B-abliterated-Sushi-STQ-2.25bpw");
++    var config = model_parse.parseConfig(io, a, dir) catch return error.SkipZigTest;
++    defer config.deinit(a);
++    if (!config.qwen_vision) return error.SkipZigTest;
++    const was_enabled = mlx.engine.enabled;
++    mlx.engine.enabled = true;
++    defer @import("../test_support.zig").restoreEngine(was_enabled);
++    config.cooler.for_test = true;
++    const house = try common.loadHouse(a, io);
++    defer a.free(house.rgb);
++    const side: u32 = 64 * config.qv_patch;
++    const chw = try a.alloc(f32, 3 * @as(usize, side) * side);
++    defer a.free(chw);
++    try common.resizeRgbNormalizedChw(a, chw, house.rgb, house.h, house.w, side, side, .bicubic);
++    const n: usize = 64 * 64;
++    const feat: usize = 3 * @as(usize, config.qv_temporal_patch) * config.qv_patch * config.qv_patch;
++    const pv = try a.alloc(f32, n * feat);
++    defer a.free(pv);
++    common.buildPixelValues(pv, chw, 3, side, side, config.qv_patch, config.qv_temporal_patch, config.qv_merge);
++
++    const source = @import("../weights_where.zig");
++    var wq = try source.loadWhere("qwen", io, a, dir, {}, qwenTowerKey);
++    defer wq.deinit();
++    var wb = try source.loadWhere("qwen", io, a, dir, {}, qwenTowerKey);
++    defer wb.deinit();
++    var qq = try QwenVision.init(a, config, &wq);
++    defer qq.deinit();
++    var qb = try QwenVision.initWith(a, config, &wb, false);
++    defer qb.deinit();
++    try std.testing.expect(qq.own and try qq.fusedAttention(@intCast(n)));
++    qb.fused_attn = false;
++    var outs: [3]mlx.mlx_array = undefined;
++    for (&outs, [_]*QwenVision{ &qq, &qq, &qb }, [_]bool{ true, false, false }) |*o, t, f| {
++        t.fused_attn = f;
++        const run = mlx.engine.makers(true);
++        defer run.end();
++        const scope = mlx.engine.enter(t.s);
++        defer scope.end();
++        const patches = try mlx.newData(pv.ptr, &[_]c_int{ @intCast(n), @intCast(feat) }, .float32);
++        defer _ = mlx.mlx_array_free(patches);
++        o.* = try t.forward(patches, 64, 64);
++    }
++    defer for (outs) |o| {
++        _ = mlx.mlx_array_free(o);
++    };
++    const fused = try common.gap(outs[0], outs[1], qq.s);
++    const quant = try common.gap(outs[1], outs[2], qq.s);
++    try std.testing.expect(fused.cos > 0.998 and fused.rel_rms < quant.rel_rms);
++}
++
++test "qwen vision: on Sushi Cooler the tanh GELU as one chain gives its eight ops' bytes" {
++    try mlx.requireGpu();
++    const a = std.testing.allocator;
++    const was_enabled = mlx.engine.enabled;
++    mlx.engine.enabled = true;
++    defer @import("../test_support.zig").restoreEngine(was_enabled);
++    var we = try tinyTower();
++    defer we.deinit();
++    var cfg = tinyConfig();
++    cfg.model_type = "qwen4_exp";
++    cfg.expert_layout = .exl3_k4;
++    cfg.expert_quant_codebook = .spec1;
++    cfg.cooler.for_test = true;
++    var tower = try QwenVision.init(a, cfg, &we);
++    defer tower.deinit();
++    const px = try a.alloc(f32, 1 << 16);
++    defer a.free(px);
++    var prng = std.Random.DefaultPrng.init(7);
++    for (px) |*x| x.* = (prng.random().float(f32) * 2 - 1) * 8;
++    const run = mlx.engine.makers(true);
++    defer run.end();
++    const scope = mlx.engine.enter(tower.s);
++    defer scope.end();
++    const f = try mlx.newData(px.ptr, &[_]c_int{ 64, 1024 }, .float32);
++    defer _ = mlx.mlx_array_free(f);
++    var x = mlx.mlx_array_new();
++    defer _ = mlx.mlx_array_free(x);
++    try mlx.check(mlx.mlx_astype(&x, f, .bfloat16, tower.s));
++    const want = try tower.geluTanhOps(x);
++    defer _ = mlx.mlx_array_free(want);
++    const got = try tower.geluTanh(x);
++    defer _ = mlx.mlx_array_free(got);
++    try expectSameBytes(want, got);
++}
++
+ test "qwen vision: on Sushi Cooler the tower, requantized and bf16, asks nothing of MLX" {
+     try mlx.requireGpu();
+     const a = std.testing.allocator;
+diff --git a/src/request_fields.zig b/src/request_fields.zig
+index 3091d41..835d948 100644
+--- a/src/request_fields.zig
++++ b/src/request_fields.zig
+@@ -119,6 +119,7 @@ pub const rows = [_]Row{
+     .{ .key = "max_completion_tokens", .kind = .budget, .on = &chat_completions },
+     .{ .key = "max_tokens", .kind = .budget, .on = &all },
+     .{ .key = "max_output_tokens", .kind = .budget, .on = &.{.responses} },
++    .{ .key = "n_predict", .kind = .budget, .on = &.{.completions} },
+     .{ .key = "kv_quant", .kind = .{ .shaped = kvQuantFault }, .on = &all },
+     .{ .key = "n", .kind = .one_choice, .on = &all },
+     .{ .key = "logit_bias", .kind = .{ .shaped = logitBiasFault }, .on = &chat_completions },
+@@ -166,7 +167,7 @@ pub const rows = [_]Row{
+     // Behaviour other servers give these and this one does not: refused on every surface, never dropped.
+     .{ .key = "functions", .kind = .{ .shaped = anyShape }, .on = &.{}, .unread = "'functions' is OpenAI's legacy tool API and is not read: send 'tools'" },
+     .{ .key = "function_call", .kind = .{ .shaped = anyShape }, .on = &.{}, .unread = "'function_call' is OpenAI's legacy tool API and is not read: send 'tool_choice'" },
+-    .{ .key = "grammar", .kind = .{ .shaped = anyShape }, .on = &.{}, .unread = "'grammar' is not read: " ++ constraint_hint },
++    .{ .key = "grammar", .kind = .text, .on = &.{.completions}, .unread = "'grammar' is GBNF, read on /v1/completions and /completion only; " ++ constraint_hint },
+     .{ .key = "guided_json", .kind = .{ .shaped = anyShape }, .on = &.{}, .unread = "'guided_json' is not read: " ++ constraint_hint },
+     .{ .key = "guided_regex", .kind = .{ .shaped = anyShape }, .on = &.{}, .unread = "'guided_regex' is not read: " ++ constraint_hint },
+     .{ .key = "guided_choice", .kind = .{ .shaped = anyShape }, .on = &.{}, .unread = "'guided_choice' is not read: " ++ constraint_hint },
+@@ -360,8 +361,14 @@ pub fn Checked(comptime surface: Surface) type {
+             return null;
+         }
+ 
++        /// llama.cpp's `n_predict: 0`: the prompt is evaluated and no reply is wanted.
++        pub fn promptOnly(self: Self) bool {
++            comptime expectKind(surface, "n_predict", .budget);
++            return wholeValue(self.root.get("n_predict") orelse return false) == 0;
++        }
++
+         const budget_keys = switch (surface) {
+-            .chat, .completions => [_][]const u8{ "max_completion_tokens", "max_tokens" },
++            .chat, .completions => [_][]const u8{ "max_completion_tokens", "max_tokens", "n_predict" },
+             .messages => [_][]const u8{"max_tokens"},
+             .responses, .compact => [_][]const u8{ "max_output_tokens", "max_tokens" },
+         };
+@@ -1348,11 +1355,30 @@ test "repeat_penalty: 0 is unset, then off; frequency and presence are additive
+     }
+ }
+ 
++test "n_predict is a completion's token budget, and 0 asks for the prompt alone" {
++    for ([_]struct { body: []const u8, budget: ?i64, prompt_only: bool }{
++        .{ .body = "{\"n_predict\":64}", .budget = 64, .prompt_only = false },
++        .{ .body = "{\"n_predict\":0}", .budget = null, .prompt_only = true },
++        .{ .body = "{\"n_predict\":null,\"max_tokens\":0}", .budget = null, .prompt_only = false },
++    }) |c| {
++        var parsed = try std.json.parseFromSlice(std.json.Value, testing.allocator, c.body, .{});
++        defer parsed.deinit();
++        var buf: [128]u8 = undefined;
++        const req = check(.completions, &buf, parsed.value.object).ok;
++        try testing.expectEqual(c.budget, if (req.requestedMaxTokens()) |v| v.integer else null);
++        try testing.expectEqual(c.prompt_only, req.promptOnly());
++    }
++    try expectCases(&.{
++        .{ .surface = .completions, .body = "{\"n_predict\":-1}", .field = "n_predict" },
++        .{ .surface = .chat, .body = "{\"n_predict\":8}", .field = "n_predict" },
++    });
++}
++
+ test "a key that drops behaviour on every surface is refused by name, with the way to ask for it" {
+     for ([_]Surface{ .chat, .completions, .messages, .responses }) |surface| try expectCases(&.{
+         .{ .surface = surface, .body = "{\"functions\":[{\"name\":\"f\"}]}", .field = "functions" },
+         .{ .surface = surface, .body = "{\"function_call\":\"auto\"}", .field = "function_call" },
+-        .{ .surface = surface, .body = "{\"grammar\":\"root ::= x\"}", .field = "grammar" },
++        .{ .surface = surface, .body = "{\"grammar\":\"root ::= x\"}", .field = if (surface == .completions) null else "grammar" },
+         .{ .surface = surface, .body = "{\"guided_json\":{}}", .field = "guided_json" },
+         .{ .surface = surface, .body = "{\"guided_regex\":\"a+\"}", .field = "guided_regex" },
+         .{ .surface = surface, .body = "{\"guided_choice\":[\"a\"]}", .field = "guided_choice" },
+diff --git a/src/request_ingress.zig b/src/request_ingress.zig
+index f6dfde7..6983b3f 100644
+--- a/src/request_ingress.zig
++++ b/src/request_ingress.zig
+@@ -350,6 +350,8 @@ pub const AdmitArmParams = struct {
+     req_id: u64,
+     log_admitted: bool = true,
+     grammar_schema: ?std.json.Value = null,
++    /// A GBNF grammar the whole reply must match; an empty one asks for nothing.
++    grammar: []const u8 = "",
+     /// Must outlive `ArmedRequest` (referenced by `SchemaConstraint.deferWithProtocol`).
+     schema_proto: ?*const rp_mod.Protocol = null,
+     has_tools: bool = false,
+@@ -527,6 +529,21 @@ pub fn admitAndArm(
+         }
+     }
+ 
++    if (params.grammar.len > 0) {
++        const tb = try params.lm.grammarTokenBytes(allocator, stream.io);
++        out.schema_constraint.initGbnf(allocator, params.grammar, tb) catch |err| {
++            if (err == error.OutOfMemory) return err;
++            log.warn("POST {s} -> 400 (grammar: {s})\n", .{ params.route, @errorName(err) });
++            var buf: [160]u8 = undefined;
++            const msg = std.fmt.bufPrint(&buf, "'grammar' is not GBNF this server enforces ({s}): rules may not recurse, and a class holds ASCII only", .{@errorName(err)}) catch unreachable;
++            try sendInvalidRequest(allocator, stream, params.is_anthropic, msg);
++            return false;
++        };
++        out.schema_constraint_init = true;
++        out.sampling.constraint = &out.schema_constraint.constraint;
++        log.info("[grammar] enforcing GBNF from token 0 (vocab={d}, states={d})\n", .{ tb.bytes.len, out.schema_constraint.schema.root.text.?.next.len });
++    }
++
+     if (params.chat_config) |cc| {
+         out.none_end = try request_policy.noneEndFor(allocator, params.lm.handle != null, params.tok, cc, params.tool_choice, params.eos_slice);
+         out.think_bound = request_arm.armThinkBound(allocator, params.lm.handle != null, params.lm.chat_config, params.tok, prompt_ids, params.enable_thinking, params.reasoning_budget);
+diff --git a/src/request_media.zig b/src/request_media.zig
+index f38fa6d..8cb7f6c 100644
+--- a/src/request_media.zig
++++ b/src/request_media.zig
+@@ -1425,6 +1425,37 @@ pub fn visionPreprocFromConfig(config: *const model_mod.ModelConfig) chat_mod.Vi
+     return arch_media.preproc(config);
+ }
+ 
++/// llama.cpp's media marker: `/apply-template` writes it where a rendered image's placeholder token stands, and
++/// `/completion` reads one there per `multimodal_data` item.
++pub const media_marker = "<__media__>";
++
++/// The text of the image placeholder token a rendered template holds once per image; null when the model, as
++/// loaded, takes no image.
++pub fn imagePadText(lm: *const LoadedModel) ?[]const u8 {
++    const id = lm.config.?.image_token_id;
++    if (lm.vision_encoder == null or id == 0) return null;
++    return lm.tokenizer.?.id_to_token.get(id);
++}
++
++/// `text` with each `from` made `to`, or null unless it holds exactly `n` of them. The caller frees it.
++pub fn swapMedia(allocator: std.mem.Allocator, text: []const u8, from: []const u8, to: []const u8, n: usize) !?[]u8 {
++    if (std.mem.count(u8, text, from) != n) return null;
++    return try std.mem.replaceOwned(u8, allocator, text, from, to);
++}
++
++test "swapMedia turns each image's placeholder into the marker and back, and refuses a count that does not match" {
++    const a = testing.allocator;
++    const pad = "<|image_pad|>";
++    const marked = (try swapMedia(a, "<|vision_start|><|image_pad|><|vision_end|>x<|vision_start|><|image_pad|><|vision_end|>", pad, media_marker, 2)).?;
++    defer a.free(marked);
++    try testing.expectEqualStrings("<|vision_start|><__media__><|vision_end|>x<|vision_start|><__media__><|vision_end|>", marked);
++    const back = (try swapMedia(a, marked, media_marker, pad, 2)).?;
++    defer a.free(back);
++    try testing.expectEqualStrings("<|vision_start|><|image_pad|><|vision_end|>x<|vision_start|><|image_pad|><|vision_end|>", back);
++    try testing.expect(try swapMedia(a, marked, media_marker, pad, 1) == null);
++    try testing.expect(try swapMedia(a, "no image", media_marker, pad, 1) == null);
++}
++
+ test "visionPreprocFromConfig threads each tower's processor bounds" {
+     try std.testing.expectEqual(.none, visionPreprocFromConfig(&.{}).mode);
+ 
+diff --git a/src/scheduler/prefix_ops.zig b/src/scheduler/prefix_ops.zig
+index f09f22b..7c45fda 100644
+--- a/src/scheduler/prefix_ops.zig
++++ b/src/scheduler/prefix_ops.zig
+@@ -483,6 +483,7 @@ pub fn commitSlotIfApplicable(host: PrefixHost, slot: *const PrefixSlot) void {
+     };
+     const n_gen = gen_ptr.generated_ids.items.len;
+     if (commitDeclinesPadOnly(n_gen, slot.was_pad_only)) return;
++    hc.holdSlot(host.io, slot.full_prompt, slot.vision_key);
+ 
+     const total_len = slot.full_prompt.len + gen_ptr.generated_ids.items.len;
+     host.hooks.prepare_commit(slot.raw) catch |err| {
+diff --git a/src/server.zig b/src/server.zig
+index 5266f40..41b3e2c 100644
+--- a/src/server.zig
++++ b/src/server.zig
+@@ -1050,7 +1050,7 @@ pub fn handleConnection(
+ 
+     const model_admin = if (route) |r| is_post and (r.id == .load_model or r.id == .unload_model) else false;
+     const needs_model = model_admin or (route != null and route.?.admitsGenerationOnRequest(wire_method)) or
+-        (route != null and (route.?.id == .tokenize or route.?.id == .detokenize));
++        (route != null and route.?.isTokenizePost(wire_method));
+     const ctl = if (adaptive.current) |rt| if (rt.controller.key != null and needs_model) &rt.controller else null else null;
+     if (ctl) |c| if (!c.enter()) {
+         try http_conn.sendErrorResponse(allocator, stream, "503 Service Unavailable", "unavailable", "Generation admission is closed", 503);
+@@ -1249,6 +1249,10 @@ pub fn handleConnection(
+             try handleSlotCancel(allocator, stream, request_body);
+             return;
+         },
++        .slots => {
++            try handleSlots(allocator, stream, registry);
++            return;
++        },
+         .board_messages,
+         .board_wait,
+         .board_post,
+@@ -1322,7 +1326,7 @@ pub fn handleConnection(
+             }
+         },
+         // Model-backed routes proceed to model resolution below.
+-        .props, .chat_completions, .completions, .messages, .messages_count_tokens, .gemini_models, .tokenize, .detokenize => {},
++        .props, .chat_completions, .completions, .completion, .messages, .messages_count_tokens, .gemini_models, .tokenize, .detokenize, .apply_template, .slot => {},
+     };
+ 
+     // ── Resolve target model via scheduler (`ensureLoaded`).
+@@ -1434,7 +1438,9 @@ pub fn handleConnection(
+             try models_api.handleProps(allocator, stream, lm);
+         },
+         .chat_completions => try chat_completions.handleChatCompletions(allocator, stream, request_body, lm),
+-        .completions => try completions.handleCompletions(allocator, stream, request_body, lm),
++        .completions, .completion => try completions.handleCompletions(allocator, stream, request_body, lm, matched.id == .completion),
++        .apply_template => try chat_completions.handleApplyTemplate(allocator, stream, request_body, lm),
++        .slot => try @import("slots.zig").handle(allocator, stream, raw_path, request_body, lm),
+         .messages => try anthropic.handleAnthropicMessages(allocator, stream, request_body, lm),
+         .messages_count_tokens => try anthropic.handleAnthropicCountTokens(allocator, stream, request_body, lm),
+         .gemini_models => try gemini_api.handleGemini(allocator, stream, raw_path, request_body, lm, gemini_route.?.action),
+@@ -1914,6 +1920,18 @@ fn handleSlotCancel(allocator: std.mem.Allocator, stream: *http_conn.Conn, reque
+     try http_conn.sendResponse(stream, "200 OK", "application/json", "{\"ok\":true}");
+ }
+ 
++/// llama.cpp's `GET /slots`, as a client watching slot 0 reads it: the request running now, if one is.
++fn handleSlots(allocator: std.mem.Allocator, stream: *http_conn.Conn, registry: *ModelRegistry) !void {
++    var buf: [2 * instr.MAX_SESSIONS]instr.Session = undefined;
++    const rows = liveSessions(registry, &buf);
++    const live: ?instr.Session = if (rows.len > 0 and rows[0].phase != .cached) rows[0] else null;
++    const body = try std.fmt.allocPrint(allocator, "[{{\"id\":0,\"id_task\":{d},\"is_processing\":{},\"next_token\":[{{\"n_decoded\":{d}}}]}}]", .{
++        if (live) |s| s.request_id else 0, live != null, if (live) |s| s.generated_tokens else 0,
++    });
++    defer allocator.free(body);
++    try http_conn.sendResponse(stream, "200 OK", "application/json", body);
++}
++
+ fn handleUpdate(allocator: std.mem.Allocator, stream: *http_conn.Conn, headers: []const u8, raw_path: []const u8) !void {
+     var ebuf: [std.fs.max_path_bytes]u8 = undefined;
+     var rbuf: [512]u8 = undefined;
+diff --git a/src/server_state.zig b/src/server_state.zig
+index 7a2e285..3c27f82 100644
+--- a/src/server_state.zig
++++ b/src/server_state.zig
+@@ -477,6 +477,9 @@ pub fn maxConcurrentFile() ?u32 {
+     return if (n == no_max_concurrent_file) null else n;
+ }
+ 
++/// `--slot-save-path`: where `POST /slots/0` keeps its files; null refuses the route.
++pub var slot_save_path: ?[]const u8 = null;
++
+ /// `--ban-script` as given; null = not passed, so `server.ban_script`, else `.off` decides.
+ pub var ban_script_flag: ?script_ban.Script = null;
+ 
+diff --git a/src/slots.zig b/src/slots.zig
+new file mode 100644
+index 0000000..6ab7ec7
+--- /dev/null
++++ b/src/slots.zig
+@@ -0,0 +1,64 @@
++//! llama.cpp's `POST /slots/0?action=save|restore` over the prefix cache. The cache already holds a request's state
++//! and finds it by its tokens, so a saved slot is the prompt the state stands on: `restore` runs it again for one
++//! token, which reads the state back from the cache or, where the cache dropped it, computes it once more. A prompt
++//! with images keeps them in its file too (`completions.slotFile`), so that it can be computed again.
++const std = @import("std");
++const http_conn = @import("http_conn.zig");
++const server_state = @import("server_state.zig");
++const request_ingress = @import("request_ingress.zig");
++const completions = @import("completions.zig");
++const model_registry_mod = @import("model_registry.zig");
++const log = @import("log.zig");
++const prefix_cache = @import("prefix_cache.zig");
++
++pub fn handle(allocator: std.mem.Allocator, stream: *http_conn.Conn, raw_path: []const u8, body: []const u8, lm: *model_registry_mod.LoadedModel) !void {
++    const dir = server_state.slot_save_path orelse
++        return http_conn.sendErrorResponse(allocator, stream, "501 Not Implemented", "not_supported_error", "Start the server with --slot-save-path <dir> to save and restore slots", 501);
++    const save = std.mem.endsWith(u8, raw_path, "action=save");
++    const parsed = (try request_ingress.parseBodyObject(allocator, stream, body, "/slots", false)) orelse return;
++    defer parsed.deinit();
++    const name = if (parsed.object.get("filename")) |v| (if (v == .string) v.string else "") else "";
++    if (name.len == 0 or name[0] == '.' or std.mem.indexOfAny(u8, name, "/\\") != null or !(save or std.mem.endsWith(u8, raw_path, "action=restore")))
++        return http_conn.sendErrorResponse(allocator, stream, "400 Bad Request", "invalid_request_error", "Send ?action=save or ?action=restore with {\"filename\": <a file name, no directory>}", 400);
++    const path = try std.fs.path.join(allocator, &.{ dir, name });
++    defer allocator.free(path);
++
++    var n: usize = 0;
++    if (save) {
++        var held: prefix_cache.HotPrefixCache.SlotFile = .{ .bytes = &.{}, .n = 0 };
++        if (lm.prefix_cache) |*hc| held = try hc.slotFile(allocator, stream.io);
++        defer allocator.free(held.bytes);
++        try std.Io.Dir.cwd().writeFile(stream.io, .{ .sub_path = path, .data = held.bytes });
++        n = held.n;
++    } else {
++        const bytes = std.Io.Dir.cwd().readFileAlloc(stream.io, path, allocator, .limited(completions.slot_file_max)) catch |err| {
++            log.warn("POST /slots restore -> {s}: {s}\n", .{ path, @errorName(err) });
++            if (err == error.StreamTooLong)
++                return http_conn.sendErrorResponse(allocator, stream, "400 Bad Request", "invalid_request_error", "That slot file is larger than the 256 MiB a restore reads", 400);
++            return http_conn.sendErrorResponse(allocator, stream, "404 Not Found", "not_found", "No saved slot has that filename", 404);
++        };
++        defer allocator.free(bytes);
++        if (completions.isMediaSlot(bytes)) {
++            n = (try completions.restoreSlot(allocator, stream, lm, bytes)) orelse return;
++            return respond(stream, name, false, n);
++        }
++        const ids = try allocator.alloc(u32, bytes.len / 4);
++        defer allocator.free(ids);
++        @memcpy(std.mem.sliceAsBytes(ids), bytes[0 .. ids.len * 4]);
++        n = ids.len;
++        const config = lm.config.?;
++        const vocab = @min(config.vocab_size, lm.tokenizer.?.definedVocabSize());
++        for (ids) |id| if (id >= vocab)
++            return http_conn.sendErrorResponse(allocator, stream, "400 Bad Request", "invalid_request_error", "That slot was saved by another model", 400);
++        // A media row is its pixels, which these ids do not carry: the text before the first one is what comes back.
++        if (config.image_token_id > 0) n = std.mem.indexOfScalar(u32, ids, config.image_token_id) orelse n;
++        if (n > 0) (try completions.completeIds(allocator, lm, ids[0..n], 1)).deinit(allocator);
++    }
++    try respond(stream, name, save, n);
++}
++
++fn respond(stream: *http_conn.Conn, name: []const u8, save: bool, n: usize) !void {
++    log.info("POST /slots {s} {s}: {d} tokens\n", .{ if (save) "save" else "restore", name, n });
++    var buf: [64]u8 = undefined;
++    try http_conn.sendResponse(stream, "200 OK", "application/json", std.fmt.bufPrint(&buf, "{{\"n_{s}\":{d}}}", .{ if (save) "saved" else "restored", n }) catch unreachable);
++}
+diff --git a/src/tensor/attention.zig b/src/tensor/attention.zig
+index 809fc12..a949c2d 100644
+--- a/src/tensor/attention.zig
++++ b/src/tensor/attention.zig
+@@ -5,7 +5,7 @@
+ //! MLX's choice between these kernels and its op chain (the route runs the chain on the engine's own ops). Ported, with
+ //! no array mask and no sinks and one dtype: the vector kernels at head dimensions 64, 96, 128, 192 and 256 (plus wide
+ //! GQA=16 at 192), causal or not; the full kernel on NAX at 64, 96 and, head-split, at 192 and 256, causal or not; on
+-//! the SIMD tiles (no matrix units, or f32 without TF32) at 64, 96 and 192, causal or not. Any other fused call is
++//! the SIMD tiles (no matrix units, or f32 without TF32) at 64, 72, 96 and 192, causal or not. Any other fused call is
+ //! refused by name.
+ 
+ const std = @import("std");
+@@ -56,7 +56,7 @@ fn isNaxFullDim(dim: usize) bool {
+ }
+ 
+ fn isSimdFullDim(dim: usize) bool {
+-    return dim == 64 or dim == 96 or dim == 192;
++    return dim == 64 or dim == 72 or dim == 96 or dim == 192;
+ }
+ 
+ fn isVectorDim(dim: usize) bool {
+@@ -206,7 +206,7 @@ pub fn attention(q_pre: *Tensor, k_pre: *Tensor, v_pre: *Tensor, scale: f32, cau
+         if (usesNaxFull(g, q_pre.dtype)) {
+             if (!isNaxFullDim(dim)) return core.refusing("a full attention kernel on NAX at a head dimension other than 64, 96, 192 and 256", error.TensorUnsupported);
+         } else {
+-            if (!isSimdFullDim(dim)) return core.refusing("a full attention kernel on SIMD tiles at a head dimension other than 64, 96 and 192", error.TensorUnsupported);
++            if (!isSimdFullDim(dim)) return core.refusing("a full attention kernel on SIMD tiles at a head dimension other than 64, 72, 96 and 192", error.TensorUnsupported);
+         }
+         return full(tiles, q_pre, k_pre, v_pre, scale, causal);
+     }
+diff --git a/src/tensor/chains.zig b/src/tensor/chains.zig
+index efeed1b..30e3729 100644
+--- a/src/tensor/chains.zig
++++ b/src/tensor/chains.zig
+@@ -21,4 +21,11 @@ pub const ple_gate: Chain = .{
+     .expr = "sushi_sigmoid($0(float($0(metal::precise::sqrt(sushi_maximum($0(metal::abs(float($0(float(x) * float(y))))), $0(1e-6f))))) * " ++
+         "float($0(($0(float(x) * float(y)) > $0(0)) - ($0(float(x) * float(y)) < $0(0))))))",
+ };
++/// nn.GELU(approx="tanh") as the vision tower's eight ops round it.
++pub const gelu_tanh: Chain = .{
++    .tag = "gelu_tanh",
++    .expr = "$0(float($0(float(x) * float($0(float($0(1.0f)) + float($0(metal::precise::tanh(float($0(" ++
++        "float($0(0.7978845608028654f)) * float($0(float(x) + float($0(float($0(0.044715f)) * " ++
++        "float($0(metal::precise::pow(float(x), 3.0f)))))))))))))))) * float($0(0.5f)))",
++};
+ pub const silu: Chain = .{ .tag = "silu", .expr = "x * sushi_sigmoid(x)" };
+diff --git a/src/tensor/metallib/stock_small_b.metal b/src/tensor/metallib/stock_small_b.metal
+index 99122fe..2f306b5 100644
+--- a/src/tensor/metallib/stock_small_b.metal
++++ b/src/tensor/metallib/stock_small_b.metal
+@@ -65,13 +65,16 @@ instantiate_scan_helper(sum_float16_float16,     half,        half,        CumSu
+ instantiate_scan_helper(sum_float32_float32,     float,       float,       CumSum, 4)
+ instantiate_scan_helper(sum_bfloat16_bfloat16,   bfloat16_t,  bfloat16_t,  CumSum, 4)
+ 
+-// ── SIMD full-attention (head-dim-64/96/192 tiles off NAX) ──
++// ── SIMD full-attention (head-dim-64/72/96/192 tiles off NAX) ──
+ #include "mlx/backend/metal/kernels/steel/attn/kernels/steel_attention.h"
+ 
+ #define instantiate_sushi_attn(tname, dtype)                                      \
+   instantiate_kernel(                                                             \
+       "steel_attention_" #tname "_bq32_bk32_bd64_bv64_wm4_wn1_mask" #tname,       \
+       attention, dtype, 32, 32, 64, 64, 4, 1, dtype, float)                       \
++  instantiate_kernel(                                                             \
++      "steel_attention_" #tname "_bq32_bk32_bd72_bv72_wm4_wn1_mask" #tname,       \
++      attention, dtype, 32, 32, 72, 72, 4, 1, dtype, float)                       \
+   instantiate_kernel(                                                             \
+       "steel_attention_" #tname "_bq32_bk32_bd96_bv96_wm4_wn1_mask" #tname,       \
+       attention, dtype, 32, 32, 96, 96, 4, 1, dtype, float)                       \
+diff --git a/src/tensor/metallib_spec.zig b/src/tensor/metallib_spec.zig
+index d61c6b4..39a54be 100644
+--- a/src/tensor/metallib_spec.zig
++++ b/src/tensor/metallib_spec.zig
+@@ -277,6 +277,7 @@ pub const UnSameOp = enum(i32) {
+     sin = 15,
+     log1p = 16,
+     sign = 17,
++    chain_gelu_tanh = 18,
+ };
+ 
+ /// `FC_OP` selector values for `sushi_ops_tern_same_{v,i32,w}_{T}` (`(T, T, T) -> T`, floats).
+@@ -349,6 +350,7 @@ pub const un_same_cases = [_]FoldedCase{
+     .{ .op_id = @intFromEnum(UnSameOp.floor), .tag = "un_floor", .expr = "sushi_floor(x)", .rule = .all_same },
+     .{ .op_id = @intFromEnum(UnSameOp.chain_twice_sigmoid), .tag = "chain_" ++ chains.twice_sigmoid.tag, .expr = chains.twice_sigmoid.expr, .rule = .float_same },
+     .{ .op_id = @intFromEnum(UnSameOp.chain_silu), .tag = "chain_" ++ chains.silu.tag, .expr = chains.silu.expr, .rule = .float_same },
++    .{ .op_id = @intFromEnum(UnSameOp.chain_gelu_tanh), .tag = "chain_" ++ chains.gelu_tanh.tag, .expr = chains.gelu_tanh.expr, .rule = .float_same },
+     .{ .op_id = @intFromEnum(UnSameOp.erf), .tag = "un_erf", .expr = "sushi_erf(x)", .rule = .float_same },
+     .{ .op_id = @intFromEnum(UnSameOp.tanh), .tag = "un_tanh", .expr = "$O(metal::precise::tanh(x))", .rule = .float_same },
+     .{ .op_id = @intFromEnum(UnSameOp.cos), .tag = "un_cos", .expr = "$O(metal::precise::cos(x))", .rule = .float_same },
+diff --git a/src/tensor/stock_test.zig b/src/tensor/stock_test.zig
+index e32c6ac..4f9399e 100644
+--- a/src/tensor/stock_test.zig
++++ b/src/tensor/stock_test.zig
+@@ -310,6 +310,7 @@ test "stock metallib: every kernel src/tensor can construct across all GPU class
+     // attention.zig: SIMD & NAX full attention + vector & 2-pass attention
+     for (floats) |t| {
+         check.fmt("steel_attention_{s}_bq32_bk32_bd64_bv64_wm4_wn1_mask{s}", .{ t, t });
++        check.fmt("steel_attention_{s}_bq32_bk32_bd72_bv72_wm4_wn1_mask{s}", .{ t, t });
+         check.fmt("steel_attention_{s}_bq32_bk32_bd96_bv96_wm4_wn1_mask{s}", .{ t, t });
+         check.fmt("steel_attention_{s}_bq32_bk16_bd192_bv192_wm4_wn2_mask{s}", .{ t, t });
+         check.fmt("steel_attention_{s}_bq64_bk32_bd64_bv64_wm4_wn1_mask{s}", .{ t, t });
+diff --git a/src/tests_host_text.zig b/src/tests_host_text.zig
+index 038ab0e..7a95749 100644
+--- a/src/tests_host_text.zig
++++ b/src/tests_host_text.zig
+@@ -44,6 +44,7 @@ test {
+     _ = @import("text/json_grammar.zig");
+     _ = @import("text/token_mask.zig");
+     _ = @import("text/regex.zig");
++    _ = @import("text/gbnf.zig");
+     _ = @import("text/tokenizer_test.zig");
+     _ = @import("text/tokenizer_nfc.zig");
+     _ = @import("text/tokenizer_deepseek.zig");
+diff --git a/src/text/decode_constraints.zig b/src/text/decode_constraints.zig
+index 4a735b9..c0b9476 100644
+--- a/src/text/decode_constraints.zig
++++ b/src/text/decode_constraints.zig
+@@ -73,8 +73,17 @@ pub const SchemaConstraint = struct {
+         schema_value: std.json.Value,
+         token_bytes: *const token_mask.TokenBytes,
+     ) !void {
++        return self.initSchema(allocator, try json_schema.parse(allocator, schema_value), token_bytes);
++    }
++
++    /// `initFromValue` for a GBNF grammar: the reply is the text it accepts.
++    pub fn initGbnf(self: *SchemaConstraint, allocator: std.mem.Allocator, src: []const u8, token_bytes: *const token_mask.TokenBytes) !void {
++        return self.initSchema(allocator, try json_schema.parseGbnf(allocator, src), token_bytes);
++    }
++
++    fn initSchema(self: *SchemaConstraint, allocator: std.mem.Allocator, schema: json_schema.Schema, token_bytes: *const token_mask.TokenBytes) !void {
+         self.allocator = allocator;
+-        self.schema = try json_schema.parse(allocator, schema_value);
++        self.schema = schema;
+         errdefer self.schema.deinit();
+ 
+         self.grammar = try json_grammar.Grammar.init(allocator, &self.schema);
+@@ -462,6 +471,21 @@ test "ThinkBound: counts only tokens inside the think block and fires at the bud
+     try testing.expect(!po.due());
+ }
+ 
++test "SchemaConstraint: initGbnf constrains the reply to the grammar's text" {
++    const a = testing.allocator;
++    const vocab: [3]?[]const u8 = .{ "a", "b", null };
++    var tb = try token_mask.TokenBytes.init(std.heap.ArenaAllocator.init(a), &vocab, 2);
++    defer tb.deinit();
++
++    var sc: SchemaConstraint = undefined;
++    try sc.initGbnf(a, "root ::= \"a\"+", &tb);
++    defer sc.deinit();
++    try testing.expectEqual(@as(u32, 1), (try token_mask.buildMask(sc.constraint.grammar, &tb, sc.mask_buf)).allowed);
++    try testing.expectEqualSlices(bool, &.{ true, false, false }, sc.mask_buf);
++    var bad: SchemaConstraint = undefined;
++    try testing.expectError(error.InvalidGrammar, bad.initGbnf(a, "root ::= (", &tb));
++}
++
+ test "SchemaConstraint: initFromValue wires self-referential Constraint and deferWithProtocol routes payload" {
+     const a = testing.allocator;
+     const parsed = try std.json.parseFromSlice(std.json.Value, a, "{\"type\":\"object\",\"properties\":{\"ok\":{\"type\":\"boolean\"}},\"required\":[\"ok\"]}", .{});
+diff --git a/src/text/gbnf.zig b/src/text/gbnf.zig
+new file mode 100644
+index 0000000..6751f9f
+--- /dev/null
++++ b/src/text/gbnf.zig
+@@ -0,0 +1,361 @@
++//! GBNF, llama.cpp's grammar text, as a byte DFA that `json_grammar.Grammar` walks. A rule is inlined where it is
++//! named, so a recursive rule is refused; a class is a set of bytes, so a member past ASCII is refused.
++const std = @import("std");
++
++pub const Error = error{ InvalidGrammar, RecursiveRule, GrammarTooLarge, OutOfMemory };
++
++/// `next[s][b]` is the state byte `b` leads to from state `s`: 0 is dead, 1 the start.
++pub const Dfa = struct {
++    next: []const [256]u16,
++    accept: []const bool,
++};
++
++const max_nfa = 1 << 18;
++const max_dfa = 1 << 14;
++const max_depth = 32;
++
++const Set = std.StaticBitSet(256);
++/// A Thompson state: `to` on a byte of `on`, each of `eps` for free. State 0 is no state.
++const State = struct { on: Set = .empty, to: u32 = 0, eps: [2]u32 = .{ 0, 0 } };
++/// `out` has no edge yet.
++const Frag = struct { in: u32, out: u32 };
++
++const Parser = struct {
++    a: std.mem.Allocator,
++    src: []const u8,
++    pos: usize = 0,
++    nfa: std.ArrayListUnmanaged(State) = .empty,
++    /// Where each rule's body starts. A name is followed only once every rule is `found`.
++    rules: std.StringHashMapUnmanaged(usize) = .empty,
++    found: bool = false,
++    open: [max_depth]usize = undefined,
++    depth: usize = 0,
++
++    fn new(p: *Parser, s: State) Error!u32 {
++        if (p.nfa.items.len == max_nfa) return error.GrammarTooLarge;
++        try p.nfa.append(p.a, s);
++        return @intCast(p.nfa.items.len - 1);
++    }
++
++    fn link(p: *Parser, from: u32, to: u32) void {
++        const eps = &p.nfa.items[from].eps;
++        eps[@intFromBool(eps[0] != 0)] = to;
++    }
++
++    fn empty(p: *Parser) Error!Frag {
++        const s = try p.new(.{});
++        return .{ .in = s, .out = s };
++    }
++
++    fn one(p: *Parser, on: Set) Error!Frag {
++        const out = try p.new(.{});
++        return .{ .in = try p.new(.{ .on = on, .to = out }), .out = out };
++    }
++
++    fn cat(p: *Parser, f: Frag, g: Frag) Frag {
++        p.link(f.out, g.in);
++        return .{ .in = f.in, .out = g.out };
++    }
++
++    fn opt(p: *Parser, f: Frag) Error!Frag {
++        return .{ .in = try p.new(.{ .eps = .{ f.in, f.out } }), .out = f.out };
++    }
++
++    fn star(p: *Parser, f: Frag) Error!Frag {
++        const hub = try p.new(.{ .eps = .{ f.in, 0 } });
++        p.link(f.out, hub);
++        return p.cat(.{ .in = hub, .out = hub }, try p.empty());
++    }
++
++    fn peek(p: *const Parser) u8 {
++        return if (p.pos < p.src.len) p.src[p.pos] else 0;
++    }
++
++    fn take(p: *Parser) Error!u8 {
++        if (p.pos == p.src.len) return error.InvalidGrammar;
++        p.pos += 1;
++        return p.src[p.pos - 1];
++    }
++
++    /// Skips blanks and comments, and line ends where a rule goes on over them: in a group, after `|` and `::=`.
++    fn space(p: *Parser, lines: bool) void {
++        while (true) switch (p.peek()) {
++            ' ', '\t' => p.pos += 1,
++            '\r', '\n' => if (lines) {
++                p.pos += 1;
++            } else return,
++            '#' => while (p.peek() != '\n' and p.peek() != 0) {
++                p.pos += 1;
++            },
++            else => return,
++        };
++    }
++
++    fn char(p: *Parser) Error!u8 {
++        const c = try p.take();
++        if (c != '\\') return c;
++        const e = try p.take();
++        return switch (e) {
++            'n' => '\n',
++            't' => '\t',
++            'r' => '\r',
++            else => if (std.ascii.isAlphanumeric(e)) error.InvalidGrammar else e,
++        };
++    }
++
++    fn name(p: *Parser) []const u8 {
++        const at = p.pos;
++        while (std.ascii.isAlphanumeric(p.peek()) or p.peek() == '_' or p.peek() == '-') p.pos += 1;
++        return p.src[at..p.pos];
++    }
++
++    fn int(p: *Parser) u32 {
++        var n: u32 = 0;
++        while (std.ascii.isDigit(p.peek())) : (p.pos += 1) n = n *| 10 +| (p.peek() - '0');
++        return n;
++    }
++
++    fn alt(p: *Parser, nested: bool) Error!Frag {
++        var f = try p.seq(nested);
++        while (p.peek() == '|') {
++            p.pos += 1;
++            p.space(true);
++            const g = try p.seq(nested);
++            const in = try p.new(.{ .eps = .{ f.in, g.in } });
++            f = p.cat(f, try p.empty());
++            p.link(g.out, f.out);
++            f.in = in;
++        }
++        return f;
++    }
++
++    fn seq(p: *Parser, nested: bool) Error!Frag {
++        var f = try p.empty();
++        while (true) {
++            p.space(nested);
++            switch (p.peek()) {
++                0, '|', ')', '\r', '\n' => return f,
++                else => f = p.cat(f, try p.item()),
++            }
++        }
++    }
++
++    fn item(p: *Parser) Error!Frag {
++        const at = p.pos;
++        const f = try p.atom();
++        switch (p.peek()) {
++            '*' => {
++                p.pos += 1;
++                return p.star(f);
++            },
++            '+' => {
++                p.pos += 1;
++                p.link(f.out, f.in);
++                return p.cat(f, try p.empty());
++            },
++            '?' => {
++                p.pos += 1;
++                return p.opt(f);
++            },
++            '{' => {
++                p.pos += 1;
++                const min = p.int();
++                var max: ?u32 = min;
++                if (p.peek() == ',') {
++                    p.pos += 1;
++                    max = if (p.peek() == '}') null else p.int();
++                }
++                if (try p.take() != '}' or (max orelse min) < min) return error.InvalidGrammar;
++                const end = p.pos;
++                defer p.pos = end;
++                // Each copy is the atom read again; the optional ones nest, so a state has two ways on at most.
++                var tail = try p.empty();
++                if (max == null) {
++                    p.pos = at;
++                    tail = try p.star(try p.atom());
++                }
++                for (min..max orelse min) |_| {
++                    p.pos = at;
++                    tail = try p.opt(p.cat(try p.atom(), tail));
++                }
++                for (0..min) |_| {
++                    p.pos = at;
++                    tail = p.cat(try p.atom(), tail);
++                }
++                return tail;
++            },
++            else => return f,
++        }
++    }
++
++    fn atom(p: *Parser) Error!Frag {
++        switch (p.peek()) {
++            '"' => {
++                p.pos += 1;
++                var f = try p.empty();
++                while (p.peek() != '"') {
++                    var on: Set = .empty;
++                    on.set(try p.char());
++                    f = p.cat(f, try p.one(on));
++                }
++                p.pos += 1;
++                return f;
++            },
++            '[' => {
++                p.pos += 1;
++                const not = p.peek() == '^';
++                if (not) p.pos += 1;
++                var on: Set = .empty;
++                while (p.peek() != ']') {
++                    const lo = try p.char();
++                    var hi = lo;
++                    if (p.peek() == '-' and p.pos + 1 < p.src.len and p.src[p.pos + 1] != ']') {
++                        p.pos += 1;
++                        hi = try p.char();
++                    }
++                    if (hi < lo or hi >= 0x80) return error.InvalidGrammar;
++                    on.setRangeValue(.{ .start = lo, .end = @as(usize, hi) + 1 }, true);
++                }
++                p.pos += 1;
++                return p.one(if (not) on.complement() else on);
++            },
++            '(' => {
++                p.pos += 1;
++                const f = try p.alt(true);
++                if (try p.take() != ')') return error.InvalidGrammar;
++                return f;
++            },
++            '.' => {
++                p.pos += 1;
++                return p.one(.full);
++            },
++            else => {
++                const n = p.name();
++                if (n.len == 0) return error.InvalidGrammar;
++                if (!p.found) return p.empty();
++                const body = p.rules.get(n) orelse return error.InvalidGrammar;
++                if (p.depth == max_depth or std.mem.indexOfScalar(usize, p.open[0..p.depth], body) != null) return error.RecursiveRule;
++                const back = p.pos;
++                defer p.pos = back;
++                p.pos = body;
++                p.open[p.depth] = body;
++                p.depth += 1;
++                defer p.depth -= 1;
++                return p.alt(false);
++            },
++        }
++    }
++};
++
++fn close(a: std.mem.Allocator, nfa: []const State, s: u32, set: *std.ArrayListUnmanaged(u32)) Error!void {
++    if (s == 0 or std.mem.indexOfScalar(u32, set.items, s) != null) return;
++    try set.append(a, s);
++    for (nfa[s].eps) |e| try close(a, nfa, e, set);
++}
++
++/// The DFA of `src`'s `root` rule, owned by `arena`.
++pub fn compile(arena: std.mem.Allocator, src: []const u8) Error!Dfa {
++    var p: Parser = .{ .a = arena, .src = src };
++    _ = try p.new(.{});
++    while (true) {
++        p.space(true);
++        if (p.peek() == 0) break;
++        const n = p.name();
++        p.space(false);
++        if (n.len == 0 or !std.mem.startsWith(u8, src[p.pos..], "::=")) return error.InvalidGrammar;
++        p.pos += 3;
++        p.space(true);
++        try p.rules.put(arena, n, p.pos);
++        _ = try p.alt(false);
++        if (p.peek() == ')') return error.InvalidGrammar;
++    }
++    p.found = true;
++    p.nfa.items.len = 1;
++    p.pos = p.rules.get("root") orelse return error.InvalidGrammar;
++    const root = try p.alt(false);
++    const nfa = p.nfa.items;
++
++    // Subset construction: a DFA state is a set of NFA states, and its id the set's place in `sets`.
++    var sets: Sets = .empty;
++    var next: std.ArrayListUnmanaged([256]u16) = .empty;
++    var accept: std.ArrayListUnmanaged(bool) = .empty;
++    var set: std.ArrayListUnmanaged(u32) = .empty;
++    var hit: std.ArrayListUnmanaged(u32) = .empty;
++    var was: std.ArrayListUnmanaged(u32) = .empty;
++    try sets.put(arena, "", &.{});
++    try close(arena, nfa, root.in, &set);
++    _ = try id(arena, &sets, set.items);
++    var s: usize = 0;
++    while (s < sets.count()) : (s += 1) {
++        const from = sets.values()[s];
++        var row: [256]u16 = undefined;
++        for (&row, 0..) |*to, b| {
++            hit.clearRetainingCapacity();
++            for (from) |n| if (nfa[n].on.isSet(b)) try hit.append(arena, nfa[n].to);
++            // Neighbouring bytes mostly take the same edges: their state is found once.
++            if (b > 0 and std.mem.eql(u32, hit.items, was.items)) {
++                to.* = row[b - 1];
++                continue;
++            }
++            set.clearRetainingCapacity();
++            for (hit.items) |n| try close(arena, nfa, n, &set);
++            to.* = try id(arena, &sets, set.items);
++            std.mem.swap(std.ArrayListUnmanaged(u32), &hit, &was);
++        }
++        try next.append(arena, row);
++        try accept.append(arena, std.mem.indexOfScalar(u32, from, root.out) != null);
++    }
++    return .{ .next = next.items, .accept = accept.items };
++}
++
++const Sets = std.StringArrayHashMapUnmanaged([]const u32);
++
++/// The id of the DFA state that is `set`, sorted here and queued when new. The empty set is the dead state.
++fn id(a: std.mem.Allocator, sets: *Sets, set: []u32) Error!u16 {
++    std.mem.sort(u32, set, {}, std.sort.asc(u32));
++    const got = try sets.getOrPut(a, std.mem.sliceAsBytes(set));
++    if (!got.found_existing) {
++        if (got.index == max_dfa) return error.GrammarTooLarge;
++        got.value_ptr.* = try a.dupe(u32, set);
++        got.key_ptr.* = std.mem.sliceAsBytes(got.value_ptr.*);
++    }
++    return @intCast(got.index);
++}
++
++const testing = std.testing;
++
++fn matches(dfa: Dfa, text: []const u8) bool {
++    var s: u16 = 1;
++    for (text) |b| s = dfa.next[s][b];
++    return dfa.accept[s];
++}
++
++fn expectLanguage(src: []const u8, yes: []const []const u8, no: []const []const u8) !void {
++    var arena = std.heap.ArenaAllocator.init(testing.allocator);
++    defer arena.deinit();
++    const dfa = try compile(arena.allocator(), src);
++    for (yes) |t| try testing.expect(matches(dfa, t));
++    for (no) |t| try testing.expect(!matches(dfa, t));
++}
++
++test "gbnf: literals, classes, groups, repeats and inlined rules decide the root's language" {
++    try expectLanguage("root ::= \"coal_mine\" | \"landfill\"", &.{ "coal_mine", "landfill" }, &.{ "", "coal", "landfills" });
++    try expectLanguage("root ::= [A-Za-z] [^\\n]+", &.{ "Fix it", "a\xc3\xa9" }, &.{ "F", "1x", "Fix\n" });
++    try expectLanguage(
++        \\# a reply of one to three quoted strings
++        \\root ::= ("[" s ("," s){0,2}
++        \\  "]")
++        \\s ::= "\"" ([^"\\\n] | "\\" ["\\n]){1,3} "\""
++    , &.{ "[\"a\"]", "[\"a\\\"b\",\"c\",\"abc\"]" }, &.{ "[]", "[\"\"]", "[\"abcd\"]", "[\"a\",\"b\",\"c\",\"d\"]", "[\"a\\x\"]" });
++    try expectLanguage("root ::= a{2,} b?\na ::= \"x\" | .\nb ::= \"\"", &.{ "xx", "x\n!" }, &.{"x"});
++}
++
++test "gbnf: a grammar this front end cannot serve is refused by name" {
++    var arena = std.heap.ArenaAllocator.init(testing.allocator);
++    defer arena.deinit();
++    const a = arena.allocator();
++    try testing.expectError(error.RecursiveRule, compile(a, "root ::= \"(\" root \")\" | \"x\""));
++    try testing.expectError(error.GrammarTooLarge, compile(a, "root ::= ([a-z]{1,900}){900}"));
++    for ([_][]const u8{ "", "start ::= \"x\"", "root ::= other", "root ::= \"x", "root ::= [\xc3\xa9]", "root ::= (\"x\"", "root ::= \"x\")", "root ::= \"\\d\"", "root ::= \"x\"{2,1}" }) |bad|
++        try testing.expectError(error.InvalidGrammar, compile(a, bad));
++}
+diff --git a/src/text/json_grammar.zig b/src/text/json_grammar.zig
+index 1c6f25e..975ea17 100644
+--- a/src/text/json_grammar.zig
++++ b/src/text/json_grammar.zig
+@@ -249,6 +249,8 @@ const FrameSub = union(enum) {
+     in_enum: EnumState,
+     in_enum_string: EnumStringState,
+     in_keyword: KeywordState,
++    /// The state of the root's GBNF DFA (`Node.text`).
++    in_text: u16,
+     accepted,
+ };
+ 
+@@ -285,7 +287,7 @@ pub const Grammar = struct {
+         };
+         // anyOf at the root is relaxed to "any JSON" (see header doc).
+         const root = if (schema.root.kind == .any_of) anyNode() else schema.root;
+-        try g.stack.append(gpa, .{ .schema = root, .sub = .expect_value });
++        try g.stack.append(gpa, .{ .schema = root, .sub = if (root.text == null) .expect_value else .{ .in_text = 1 } });
+         return g;
+     }
+ 
+@@ -310,6 +312,7 @@ pub const Grammar = struct {
+                 .after_minus, .after_dot, .after_exp, .after_exp_sign => false,
+             },
+             .in_enum => |e| enumLiteralWhole(root.schema, e),
++            .in_text => |s| root.schema.text.?.accept[s],
+             else => false,
+         };
+     }
+@@ -357,6 +360,9 @@ pub const Grammar = struct {
+             .in_keyword => |k| {
+                 if (k.pos < k.target.len) mask.add(k.target[k.pos]);
+             },
++            .in_text => |s| for (frame.schema.text.?.next[s], 0..) |to, b| {
++                if (to != 0) mask.add(@intCast(b));
++            },
+             .in_string => |s| {
+                 const full = if (frame.schema.str_max_len) |max| s.chars >= max else false;
+                 switch (s.lex.phase) {
+@@ -668,6 +674,12 @@ fn advanceOneInner(g: *Grammar, byte: u8) std.mem.Allocator.Error!StepResult {
+         .in_enum => try stepEnum(g, byte),
+         .in_enum_string => try stepEnumString(g, byte),
+         .in_keyword => try stepKeyword(g, byte),
++        .in_text => |s| blk: {
++            const to = frame.schema.text.?.next[s][byte];
++            if (to == 0) break :blk .reject;
++            frame.sub = .{ .in_text = to };
++            break :blk .consumed;
++        },
+         .accepted => .reject,
+     };
+ }
+@@ -675,7 +687,7 @@ fn advanceOneInner(g: *Grammar, byte: u8) std.mem.Allocator.Error!StepResult {
+ fn canAcceptFreeWhitespace(frame: *const Frame) bool {
+     return switch (frame.sub) {
+         .expect_value, .accepted => true,
+-        .in_string, .in_keyword, .in_enum, .in_enum_string => false,
++        .in_string, .in_keyword, .in_enum, .in_enum_string, .in_text => false,
+         .in_number => false,
+         .in_object => |o| switch (o.phase) {
+             .expect_first_key_or_close, .expect_key, .after_key, .expect_value, .after_value => true,
+@@ -2553,3 +2565,25 @@ test "allowedBytes: analytical bit-exact parity with 256-byte trial across schem
+         try testing.expectEqual(brute.bits, fast.bits);
+     }
+ }
++
++test "a GBNF root is the reply's own text: no quotes, no free whitespace, complete wherever the grammar may end" {
++    var schema = try schema_mod.parseGbnf(testing.allocator, "root ::= \"yes\" | \"no\" [!?]*");
++    defer schema.deinit();
++    var g = try Grammar.init(testing.allocator, &schema);
++    defer g.deinit();
++    const first = try g.allowedBytes();
++    try testing.expectEqual((try bruteAllowedBytes(&g)).bits, first.bits);
++    try testing.expect(first.contains('y') and first.contains('n') and !first.contains('"') and !first.contains(' '));
++    try testing.expect(!g.isComplete());
++    try testing.expect(!try g.acceptByte('x'));
++    try feed(&g, "no");
++    try testing.expect(g.isComplete());
++    try feed(&g, "!?");
++    try testing.expect(g.isComplete() and (try g.allowedBytes()).contains('!'));
++    try testing.expectError(error.GrammarRejected, feed(&g, "\n"));
++
++    var whole = try Grammar.init(testing.allocator, &schema);
++    defer whole.deinit();
++    try feed(&whole, "yes");
++    try testing.expect(whole.isComplete() and (try whole.allowedBytes()).isEmpty());
++}
+diff --git a/src/text/json_schema.zig b/src/text/json_schema.zig
+index 96efc46..3e8d8dc 100644
+--- a/src/text/json_schema.zig
++++ b/src/text/json_schema.zig
+@@ -22,6 +22,7 @@
+ 
+ const std = @import("std");
+ const regex = @import("regex.zig");
++const gbnf = @import("gbnf.zig");
+ 
+ pub const Kind = enum {
+     any,
+@@ -82,6 +83,9 @@ pub const Node = struct {
+     // any_of (and one_of)
+     any_of_options: []const *const Node = &.{},
+ 
++    /// A GBNF grammar's root: the reply is the text this accepts, not a JSON value.
++    text: ?gbnf.Dfa = null,
++
+     /// Minimum additional stack frames below this node's own frame needed to emit a conforming value
+     /// (0 for scalars/`any`/`enum_`, >= 1 for containers, min-branch for `any_of`, capped at `max_schema_depth + 1`).
+     min_depth: u8 = 0,
+@@ -156,6 +160,16 @@ pub fn parse(gpa: std.mem.Allocator, value: std.json.Value) ParseError!Schema {
+     return parseExplained(gpa, value, null);
+ }
+ 
++/// A GBNF grammar as a schema whose root is the reply's whole text.
++pub fn parseGbnf(gpa: std.mem.Allocator, src: []const u8) gbnf.Error!Schema {
++    var schema: Schema = .{ .arena = std.heap.ArenaAllocator.init(gpa), .root = undefined };
++    errdefer schema.arena.deinit();
++    const root = try schema.arena.allocator().create(Node);
++    root.* = .{ .kind = .any, .text = try gbnf.compile(schema.arena.allocator(), src) };
++    schema.root = root;
++    return schema;
++}
++
+ /// `parse`, naming in `detail` the construct that failed it.
+ pub fn parseExplained(gpa: std.mem.Allocator, value: std.json.Value, detail: ?*Detail) ParseError!Schema {
+     var schema: Schema = .{
+diff --git a/src/text/script_ban.zig b/src/text/script_ban.zig
+index 80c42b6..5628940 100644
+--- a/src/text/script_ban.zig
++++ b/src/text/script_ban.zig
+@@ -9,13 +9,17 @@ const utf8_seq = @import("utf8_seq.zig");
+ pub const Script = enum(u8) {
+     off = 0,
+     cjk = 1,
++    /// Keep only tokens of printable ASCII, newline and tab.
++    ascii = 2,
++    /// Keep only tokens whose bytes are all in `$SUSHI_VOCAB`, read at each model load.
++    chars = 3,
++    /// Keep only single-byte tokens in `$SUSHI_VOCAB`: one token per character.
++    glyphs = 4,
+ 
+-    pub const choices = [_][]const u8{ "off", "cjk" };
++    pub const choices = [_][]const u8{ "off", "cjk", "ascii", "chars", "glyphs" };
+ 
+     pub fn parse(raw: []const u8) ?Script {
+-        if (std.mem.eql(u8, raw, "off")) return .off;
+-        if (std.mem.eql(u8, raw, "cjk")) return .cjk;
+-        return null;
++        return std.meta.stringToEnum(Script, raw);
+     }
+ 
+     pub fn wireName(self: Script) []const u8 {
+@@ -32,9 +36,29 @@ pub fn matches(script: Script, bytes: []const u8) bool {
+     return switch (script) {
+         .off => false,
+         .cjk => matchesCjk(bytes),
++        .ascii => outside(bytes, &ascii_set),
++        .chars => outside(bytes, charsSet()),
++        .glyphs => bytes.len != 1 or outside(bytes, charsSet()),
+     };
+ }
+ 
++const ascii_set = blk: {
++    var b: [97]u8 = undefined;
++    for (0..95) |i| b[i] = 32 + i;
++    b[95] = '\n';
++    b[96] = '\t';
++    break :blk b;
++};
++
++fn charsSet() []const u8 {
++    return std.mem.span(std.c.getenv("SUSHI_VOCAB") orelse return "");
++}
++
++fn outside(bytes: []const u8, keep: []const u8) bool {
++    for (bytes) |b| if (std.mem.indexOfScalar(u8, keep, b) == null) return true;
++    return false;
++}
++
+ fn isHangulInE3(cp: u21) bool {
+     return (cp >= 0x3130 and cp <= 0x318F) or // Hangul Compatibility Jamo (ㅋㅋ, ㅎㅎ, ㅠㅠ)
+         (cp >= 0x3200 and cp <= 0x321E) or // Parenthesized Hangul
+@@ -142,6 +166,9 @@ test "script ban: Script.parse accepts off and cjk and rejects unknown values" {
+     try testing.expectEqual(@as(?Script, null), Script.parse(""));
+     try testing.expectEqual(@as(?Script, null), Script.parse("CJK"));
+     try testing.expectEqual(@as(?Script, null), Script.parse("latin"));
++    try testing.expectEqual(@as(?Script, .ascii), Script.parse("ascii"));
++    try testing.expectEqual(@as(?Script, .chars), Script.parse("chars"));
++    try testing.expectEqual(@as(?Script, .glyphs), Script.parse("glyphs"));
+     try testing.expect(!Script.off.active());
+     try testing.expect(Script.cjk.active());
+     try testing.expectEqualStrings("off", Script.off.wireName());
+@@ -260,3 +287,16 @@ test "script ban: collectIds skips added tokens and exempt EOS IDs and returns s
+     defer testing.allocator.free(cjk_ids);
+     try testing.expectEqualSlices(u32, &.{ 5, 9, 20 }, cjk_ids);
+ }
++
++test "script ban: ascii keeps printable ASCII, newline and tab only" {
++    try testing.expect(!matches(.ascii, " hello, world!\n\t~"));
++    try testing.expect(matches(.ascii, "caf\xc3\xa9"));
++    try testing.expect(matches(.ascii, "\r"));
++    try testing.expect(matches(.ascii, "\xE6\x98"));
++}
++
++test "script ban: outside keeps only listed bytes" {
++    try testing.expect(!outside("#.#\n", "#.\n"));
++    try testing.expect(outside(" #", "#.\n"));
++    try testing.expect(outside("a", ""));
++}
+diff --git a/src/text/token_mask.zig b/src/text/token_mask.zig
+index 60efed2..439fb72 100644
+--- a/src/text/token_mask.zig
++++ b/src/text/token_mask.zig
+@@ -842,6 +842,24 @@ test "buildMask: only valid first bytes are allowed for object schema" {
+     try testing.expectEqual(@as(u32, 1), count);
+ }
+ 
++test "buildMask: a GBNF root masks tokens by its text and allows EOS only where the text may end" {
++    var schema = try schema_mod.parseGbnf(testing.allocator, "root ::= \"yes\" | \"no\" [!?]*");
++    defer schema.deinit();
++    var g = try Grammar.init(testing.allocator, &schema);
++    defer g.deinit();
++    const arena = std.heap.ArenaAllocator.init(testing.allocator);
++    const vocab: [7]?[]const u8 = .{ "y", "yes", "no!?", "nope", "!", "\"no\"", null };
++    var tb = try TokenBytes.init(arena, &vocab, 6);
++    defer tb.deinit();
++
++    var mask: [7]bool = undefined;
++    try testing.expectEqual(@as(u32, 3), (try buildMask(&g, &tb, &mask)).allowed);
++    try testing.expectEqualSlices(bool, &.{ true, true, true, false, false, false, false }, &mask);
++    for ("no") |b| try testing.expect(try g.acceptByte(b));
++    try testing.expectEqual(@as(u32, 2), (try buildMask(&g, &tb, &mask)).allowed);
++    try testing.expectEqualSlices(bool, &.{ false, false, false, false, true, false, true }, &mask);
++}
++
+ test "buildMask: EOS is allowed when grammar is complete" {
+     var schema = try parseSchema(testing.allocator, "{\"type\":\"boolean\"}");
+     defer schema.deinit();
+diff --git a/tests/guards/lint.allow b/tests/guards/lint.allow
+index bd1a613..caa7198 100644
+--- a/tests/guards/lint.allow
++++ b/tests/guards/lint.allow
+@@ -7,7 +7,7 @@ std-xxhash3 src/xxh3.zig:- the short inputs (240 bytes and under) and the tests'
+ scope-state src/dsv41/dsv41_pipelines.zig:init a test fixture's load, in a file that is not a test file: it turns the engine on for its tests' span
+ template-superlinear-std src/template/template.zig:expectLimit a test helper: finds the expected words in a diagnostic
+ template-superlinear-std src/template/template.zig:expectFinderAgrees a test helper: std.mem is the oracle the finder must agree with
+-json-unchecked-shape src/completions.zig:completeIds parses the object literal it formats one line above
++json-unchecked-shape src/completions.zig:completeIdsWith parses the object literal it formats one line above
+ json-unchecked-shape src/opencode_persist.zig:merged `generated` is sushi's own provider config, of a fixed shape
+ json-unchecked-shape src/text/tokenizer.zig:packTokenizerForTests test helper over a fixture file
+ json-unchecked-shape src/text/tokenizer.zig:checkTokenizerRuleFixtures test helper over a fixture file
