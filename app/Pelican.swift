@@ -1221,8 +1221,20 @@ final class Keeper: NSView, NSWindowDelegate {
         window.delegate = self
     }
 
+    func extra(_ w: NSWindow) -> CGFloat {
+        let s = w.contentView?.fittingSize ?? w.frame.size
+        return s.height - s.width
+    }
+
     func windowWillResize(_ w: NSWindow, to s: NSSize) -> NSSize {
-        NSSize(width: s.width, height: s.width + w.frame.height - w.frame.width)
+        NSSize(width: s.width, height: s.width + extra(w))
+    }
+
+    func windowWillUseStandardFrame(_ w: NSWindow,
+                                    defaultFrame f: NSRect) -> NSRect {
+        let side = min(f.width, f.height - extra(w))
+        return NSRect(x: f.midX - side / 2, y: f.maxY - side - extra(w),
+                      width: side, height: side + extra(w))
     }
 
     override func responds(to s: Selector!) -> Bool {
