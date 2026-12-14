@@ -80,6 +80,19 @@ GeoJSON with a review status for each site. The file is rewritten after
 every site. An optional `source` column takes `flare` or `plume` for an
 emissions observation. Other points count as catalogue locations.
 
+Each feature has the `id`, `kind`, `lat` and `lon` of its row, and these
+properties. A site with no outline has a null geometry.
+
+| Property | Meaning |
+|---|---|
+| `outcome` | `candidate`, `clipped` (the outline touches the edge of the widest view), `abstained` (no site found) or `invalid` |
+| `model` | The adapter and the runner version, for example `pelican-qwen4-0.1.1` |
+| `pack` | The model pack that the local server loaded |
+| `drawn` | The date of the drawing |
+| `path` | The SVG path of the last drawing |
+| `draws`, `width` | The number of drawings, and the width of the last view in metres |
+| `edge` | True if the outline touches the edge of the view |
+
 The app does the same work from its menu. Enter a latitude and longitude,
 choose a site type and select Draw to copy one outline as GeoJSON. Load CSV
 draws a whole file. The window button opens the panel in a window that stays

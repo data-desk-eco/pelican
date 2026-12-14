@@ -5,6 +5,7 @@ typealias P = SIMD2<Double>
 typealias Show = @Sendable (Shot) async -> Void
 
 let N = 1024, R = 6378137.0, C = 2 * Double.pi * R
+let version = "0.1.1"
 let env = ProcessInfo.processInfo.environment
 let endpoint = env["PELICAN_URL"] ?? "http://127.0.0.1:9964"
 let home = FileManager.default.homeDirectoryForCurrentUser
@@ -886,7 +887,8 @@ func feature(_ row: [String: String], _ model: String, _ show: Show)
     let ring = fitted(p, im)
     let ok = simple(ring)
     return ["type": "Feature", "properties": [
-        "id": id, "kind": kind, "lat": lat, "lon": lon, "model": model,
+        "id": id, "kind": kind, "lat": lat, "lon": lon, "pack": model,
+        "model": "pelican-qwen4-" + version,
         "drawn": Date().formatted(.iso8601.year().month().day()),
         "path": path, "edge": edge, "draws": widths.count,
         "width": (width / scale).rounded(),
