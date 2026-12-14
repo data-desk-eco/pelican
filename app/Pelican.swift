@@ -1219,23 +1219,15 @@ final class Keeper: NSView, NSWindowDelegate {
         guard let window, window.delegate !== self else { return }
         next = window.delegate
         window.delegate = self
-    }
-
-    func extra(_ w: NSWindow) -> CGFloat {
-        let s = w.contentView?.fittingSize ?? w.frame.size
-        return s.height - s.width
+        window.collectionBehavior.insert(.fullScreenNone)
+        window.standardWindowButton(.zoomButton)?.isEnabled = false
     }
 
     func windowWillResize(_ w: NSWindow, to s: NSSize) -> NSSize {
-        NSSize(width: s.width, height: s.width + extra(w))
+        NSSize(width: s.width, height: s.width + w.frame.height - w.frame.width)
     }
 
-    func windowWillUseStandardFrame(_ w: NSWindow,
-                                    defaultFrame f: NSRect) -> NSRect {
-        let side = min(f.width, f.height - extra(w))
-        return NSRect(x: f.midX - side / 2, y: f.maxY - side - extra(w),
-                      width: side, height: side + extra(w))
-    }
+    func windowShouldZoom(_ w: NSWindow, toFrame f: NSRect) -> Bool { false }
 
     override func responds(to s: Selector!) -> Bool {
         super.responds(to: s) || next?.responds(to: s) == true
