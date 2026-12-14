@@ -39,6 +39,24 @@ Nine outlines score between 0.56 and 0.80. The Kahrama power plant merges with i
 
 [The history layers](arzew/layers.jpg) show seasonal swing, temporary events and the year of lasting change.
 
+## The same settings at four other areas
+
+`quiet.py` repeats the quietness method from Sentinel-2 alone, with the Arzew settings unchanged. It also clusters the archive's Sentinel-2 flare detections into sources and checks whether sources at one mapped site fall in one region.
+
+| Area | Outlines | Mean IoU | Best threshold per site | Same-site pairs joined | Different-site pairs split |
+|---|---:|---:|---:|---:|---:|
+| Arzew, Algeria | 10 | 0.61 | 0.71 | 94% | 99% |
+| Altamira, Mexico | 7 | 0.47 | 0.59 | 79% | 95% |
+| Bahía Blanca, Argentina | 9 | 0.32 | 0.44 | 82% | 94% |
+| Lake Charles, United States | 18 | 0.31 | 0.41 | | |
+| Asaluyeh, Iran | 17 | 0.00 | 0.05 | 0% | 100% |
+
+![Quietness and stable regions at five areas](quiet_sites.jpg)
+
+***Five areas.*** *The columns show Esri imagery with archive outlines, quietness, and the stable regions with flare sources as yellow dots.*
+
+At Asaluyeh the desert is as quiet as the plants, so no facility separates. At Lake Charles the large complexes break into process blocks. The pair counts come from three to six sites in each area. [quiet_sites.csv](quiet_sites.csv) lists every outline.
+
 ## Files
 
 - `flare_sources.py` and `flare_pairs.py` cluster archive flare detections into sources and score co-detection.
@@ -47,7 +65,7 @@ Nine outlines score between 0.56 and 0.80. The Kahrama power plant merges with i
 - `feat.py` builds per-pixel features relative to a seed. `run.py` trains the ablation and writes [ablation.parquet](ablation.parquet).
 - `sync.py` runs the synchrony test and writes [synchrony.parquet](synchrony.parquet).
 - `seedless.py` builds a merge tree at each site and writes [seedless.parquet](seedless.parquet). `fig_seedless.py` draws the sheet.
-- `fetch_area.py` and `patch_aef.py` download one focus area. `area.py`, `area_quiet.py`, `area_mser.py` and `area_fig.py` process it.
+- `fetch_area.py` and `patch_aef.py` download one focus area. `area.py`, `area_quiet.py`, `area_mser.py` and `area_fig.py` process it. `quiet.py` and `quiet_fig.py` run the Sentinel-2 version at any area.
 
 ## Limits
 
