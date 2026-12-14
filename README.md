@@ -44,20 +44,25 @@ reference and cyan Pelican. Intersection over union is 0.91, 0.92 and 0.92.*
 
 ## How to use it
 
-On Apple silicon with macOS 15 or later, install the Swift toolchain, librsvg
-and Git LFS. Fetch the weights, then build the menu bar app. The same
-executable is the CLI.
+The menu bar app runs on Apple silicon with macOS 15 or later. Download it
+from the [latest
+release](https://github.com/data-desk-eco/pelican/releases/latest), or build
+it with the Swift toolchain and librsvg. The same executable is the CLI, at
+`Pelican.app/Contents/MacOS/Pelican`. The commands below use the build
+output in `dist`.
 
 ```sh
-git lfs pull
 ./app/build.sh
 ```
 
-Follow the [Sushi setup](engine/) to build the engine and merge the adapter
-into the stock model pack. Then start the server. It draws one site at a time.
+The app does not contain the engine or the weights. Fetch the adapter with
+Git LFS. Then follow the [Sushi setup](engine/) to build the engine and merge
+the adapter into the stock model pack. Start the server. It draws one site at
+a time.
 
 ```sh
-dist/pelican serve dist/Pelican-Qwen4-35B-A3B
+git lfs pull
+dist/pelican serve dist/pelican-qwen4
 ```
 
 Open the app, or use the CLI from a second terminal.

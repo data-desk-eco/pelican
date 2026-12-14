@@ -17,3 +17,7 @@ Where a small pad fills only a few pixels, the model sometimes outlines a larger
 ## A point left outside
 
 A flare or a plume origin on bare ground at the edge of a site can fall outside the outline, which follows the equipment. In the framing test, ten of 120 points lay more than 20 m outside their own drawing.
+
+## A smaller feature in the closer view
+
+After a wide drawing that takes the whole site, the closer view sometimes returns one building or pad inside it. The runner keeps the closer drawing. We tested keeping the earlier drawing where the closer one covered less than 70% of its area. At 60 reference points, 52 of them pump stations, mean IoU fell from 0.610 to 0.541, because the wide drawing there is usually loose. Lower thresholds also scored below the current rule.

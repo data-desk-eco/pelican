@@ -16,8 +16,8 @@ The [merger](merge.py) targets the stock [Beamster 2.25 bpw pack](https://huggin
 
 ```sh
 uvx hf download beamster/Qwen4-35B-A3B-Sushi-STQ-2.25bpw --revision 31e059ee0d83bfe0cf7fd295b0a645e65f1bc7fe --local-dir dist/stock
-uv run --python 3.12 engine/merge.py dist/stock dist/Pelican-Qwen4-35B-A3B
-dist/pelican serve dist/Pelican-Qwen4-35B-A3B
+uv run --python 3.12 engine/merge.py dist/stock dist/pelican-qwen4
+dist/pelican serve dist/pelican-qwen4
 ```
 
 The CLI uses `sushi` on PATH or the executable in `SUSHI`. The app can connect to the same server on loopback port 9964. The runner is part of the app. Sushi and the weights are external. For Finder launches, make Sushi available in a standard executable directory or start the server in a terminal.

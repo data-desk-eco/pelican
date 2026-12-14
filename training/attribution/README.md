@@ -53,7 +53,7 @@ python3 training/attribution/inspect_sites.py
 python3 training/attribution/pack.py
 ```
 
-For the negative pool, the optional `inspect_sites.py --negative` screen produced incomplete results. I visually screened 700 thumbnails from the original pool, excluded disputed examples and retained 476 paths in [blank-images.txt](blank-images.txt). The packer samples 400 of these. A blank label means no clear target near the centre. It does not certify the absence of industrial activity.
+For the negative pool, the optional `inspect_sites.py --negative` screen produced incomplete results. We visually screened 700 thumbnails from the original pool, excluded disputed examples and retained 476 paths in [blank-images.txt](blank-images.txt). The packer samples 400 of these. A blank label means no clear target near the centre. It does not certify the absence of industrial activity.
 
 Packing takes the retained sites, checks simplified SVG validity and overlap (minimum 0.92), and rejects source points over five SVG units beyond a simplified edge. Target views include two sources on a common crop, shifted crops and pairs of neighbouring sites where the same background has two different targets. The packer uses centre markers on a subset of old blank examples and retains unmarked examples. The 48 loss-validation images come from 24 separate source sites outside the benchmark. Validation loss alone does not measure attribution. The resulting private/phase3/phase3.tar includes the manifest, prefix and images. Training uses no teaching pairs.
 
