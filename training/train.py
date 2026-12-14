@@ -47,7 +47,8 @@ def setup(adapter=None, tune=False, bank="/v/bank"):
         model = PeftModel.from_pretrained(model, adapter, is_trainable=tune)
     else:
         model = get_peft_model(model, LoraConfig(
-            r=32, lora_alpha=64, lora_dropout=.05, target_modules=LORA))
+            r=32, lora_alpha=64, lora_dropout=.05, target_modules=LORA,
+            task_type="CAUSAL_LM"))
     k = dict(tokenize=True, return_dict=True, return_tensors="pt",
              reasoning_effort="off")
     im = lambda f: {"type": "image",

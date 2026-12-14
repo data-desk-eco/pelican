@@ -37,7 +37,7 @@
   "revision": null,
   "target_modules": ".*language_model\\.layers\\.\\d+\\.(self_attn\\.[qkvo]_proj|linear_attn\\.(in_proj_qkv|in_proj_z|out_proj)|mlp\\.shared_expert\\.\\w+_proj)",
   "target_parameters": null,
-  "task_type": null,
+  "task_type": "CAUSAL_LM",
   "trainable_token_indices": null,
   "use_bdlora": null,
   "use_dora": false,
