@@ -24,8 +24,9 @@ from catalogue points and emissions observations for use in Data Desk's
 [Aerial](https://aerial.datadesk.eco/) map. It is designed to run on one M2
 MacBook Air with 24 GB of memory, on a patched build of the
 [Sushi](https://github.com/beamivalice/sushi) inference engine and a 2.25 bpw
-quantisation. On this setup, a single drawing takes about seven seconds. A
-site that needs a second look at a different zoom takes about 17 seconds.
+quantisation. On this setup, a single drawing takes about nine seconds. Most
+sites need a second drawing at a closer zoom, so a site takes about 17
+seconds.
 
 AI labs are widely thought to 'benchmaxx' their models on SVG drawing, partly
 as a result of Simon Willison's [pelican on a
@@ -67,11 +68,12 @@ dist/pelican draw photo.jpg refinery
 dist/pelican batch sites.csv boundaries.geojson
 ```
 
-`draw` takes a square image with a known point near the centre. It returns
+`draw` takes a square image with a known point at the centre. It returns
 the SVG path and the fitted vertices. `batch` takes a CSV with the columns
 `id,kind,lat,lon`, retrieves Esri World Imagery for each point and writes
 GeoJSON with a review status for each site. The file is rewritten after
-every site.
+every site. An optional `source` column takes `flare` or `plume` for an
+emissions observation. Other points count as catalogue locations.
 
 The app does the same work from its menu. Enter a latitude and longitude,
 choose a site type and select Draw to copy one outline as GeoJSON. Load CSV
@@ -90,8 +92,8 @@ coal mine, coal terminal, coke plant, compressor station, field station, gas
 storage, gas terminal, landfill, LNG terminal, oil gas facility, oil terminal,
 power plant, processing plant, pump station, refinery, spoil heap, steel
 plant, wastewater plant and well pad. Other sites carry the generic label
-`industrial site`. `batch` accepts the nine types that have a starting width
-in [the app](app/Pelican.swift).
+`industrial site`. Fourteen types have a starting width in [the
+app](app/Pelican.swift). Other types start at 3 km.
 
 Treat the polygons as proposals for review. Adjacent facilities, outdated
 imagery and inaccurate coordinates all cause errors. A polygon does not
@@ -100,16 +102,19 @@ establish who owns the land.
 ## How it works
 
 1. **Frame.** The runner takes a square of imagery around the point, from 1 km
-   wide for a compressor station to 5.1 km for a coal mine. It rotates the
+   wide for a compressor station to 9 km for a refinery. It rotates the
    square so that the strongest edges in the picture run level and upright.
+   A cyan ring marks the point on the copy that the model sees.
 2. **Draw.** The model receives the picture, the facility type and a [short
    guide](engine/guide.txt) to deciding where a site ends. The runner starts
    the path with `M` and stops it at `Z`. The model answers with horizontal,
    vertical and diagonal strokes on a grid from 0 to 1,000. A path with zero
    area means that it found no site.
 3. **Zoom.** If the drawing touches the edge of the picture, the runner doubles
-   the width and asks again. If the drawing is less than a tenth of the width,
-   it halves the width. It makes three drawings at most.
+   the width and asks again. If the drawing is small in the picture, it
+   centres a closer view on the drawing, at least 500 m wide. If the model
+   finds no site in a wide view, it tries a third of the width. It makes
+   three drawings at most.
 4. **Fit.** The runner straightens each side and then moves all the corners
    together to the nearest lines in the picture, in one joint solve around the
    ring. It converts the result to longitude and latitude.
@@ -133,7 +138,8 @@ stays on the waterfront, but it also misses part of the terminal.*
 Pelican drew 1,617 outlines at 2,331 catalogue points where the Data Desk
 archive lacked a boundary. It declined at the other 714. At 309 points with
 an OpenStreetMap reference outside the training set, mean intersection over
-union was 0.534, counting declines as zero.
+union was 0.534, counting declines as zero. The current runner scores 0.617
+at the same points.
 
 The sample favours sites where SAM had failed or had drawn nothing. It
 cannot tell us which model performs better overall. [Benchmarks and

@@ -35,7 +35,24 @@ Across the two passes, 1,351 drawings received an acceptance. Only the first-pas
 
 ### Starting width
 
-We repeated the 387 points outside the two station categories at half the starting width. Pelican drew 208 outlines, compared with 214 at the released widths. Median area fell from 6.8 ha to 3.2 ha. It declined at 133 points in both runs. We did not measure variation between repeats at the same width or apply the second review to the [half-width drawings](half.csv). The runner retains the released widths.
+We repeated the 387 points outside the two station categories at half the starting width. Pelican drew 208 outlines, compared with 214 at the released widths. Median area fell from 6.8 ha to 3.2 ha. It declined at 133 points in both runs. We did not measure variation between repeats at the same width or apply the second review to the [half-width drawings](half.csv). The current runner starts wider and centres a closer view on its own drawing.
+
+## Framing and the ring
+
+The runs above used an earlier runner. It started closer in, halved the width for a small drawing and did not mark the point. We tested the current framing on 60 OpenStreetMap sites outside the training set. Each site holds two flare or methane plume observations at least 50 m apart. Claude Opus 5.5 had accepted each outline as one operating site. Pelican drew each observation on its own. Two drawings link when their IoU is at least 0.5 and each lies within 20 m of both observations.
+
+| Framing | Drawings per point | Linked pairs | Mean IoU |
+|---|---:|---:|---:|
+| Earlier widths, one view | 1.00 | 31 of 60 | 0.569 |
+| Current widths, one view | 1.00 | 39 of 60 | 0.634 |
+| Current widths and zoom | 1.57 | 41 of 60 | 0.647 |
+| Current widths and zoom, no ring | 1.49 | 37 of 60 | 0.637 |
+
+The wider views account for most of the gain. It falls on the eight larger types, where a tight view shows one block of a refinery or a steel plant. Without the ring, 22 of the 120 points lay more than 20 m outside their own drawing. With it, ten did.
+
+We then redrew the 309 catalogue points that have an OpenStreetMap reference, 270 of them pump stations. The current runner drew 308, compared with 271, and mean IoU rose from 0.534 to 0.617. At the 261 points where both drawings overlap the reference, it rose from 0.628 to 0.661. Nearly every point took two drawings, at about 17 seconds a point. A reference surrounds each of these points, so the test cannot show how often the current runner draws where no site stands. [Both scores](reframed.csv) are listed for each point.
+
+We chose the widths from the sizes of 6,263 mapped sites in the same pool and tuned the zoom rule on these 60 sites and on 80 of the pump stations, so the gains are not an independent estimate. Two wordings that ask for more corners left the median drawing at four corners. [Every drawing](framing.csv) has its path and scores.
 
 ## What changed with fine-tuning
 

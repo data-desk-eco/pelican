@@ -12,11 +12,14 @@ let live = home.appending(path: ".cache/pelican/live.json")
 let binary = Bundle.main.executableURL!.resolvingSymlinksInPath()
 let guide = try! String(contentsOf: binary.deletingLastPathComponent()
     .appending(path: "../Resources/guide.txt"), encoding: .utf8)
+    .replacing("The centre is", with: "The cyan ring is")
 let none = "M 500 500 H 500 V 500 Z"
-let size = ["compressor_station": 1000.0, "pump_station": 1150,
-            "processing_plant": 2200, "oil_terminal": 1850,
-            "coal_terminal": 3150, "lng_terminal": 2400, "power_plant": 1500,
-            "refinery": 4400, "coal_mine": 5100]
+let marks = ["flare": "flare location", "plume": "methane plume origin"]
+let size = ["compressor_station": 1000.0, "oil_gas_facility": 1000,
+            "well_pad": 1000, "pump_station": 1150, "processing_plant": 2200,
+            "lng_terminal": 2400, "coal_terminal": 3150, "landfill": 4400,
+            "power_plant": 4400, "oil_terminal": 6000, "chemical_plant": 9000,
+            "coal_mine": 9000, "refinery": 9000, "steel_plant": 9000]
 let flags = ["--port", "9964", "--ctx-size", "65536", "--no-mtp", "--kv-quant",
              "8", "--qwen-gdn", "16", "--max-concurrent", "1", "--vision-bf16",
              "--ban-script", "off", "--prefix-cache-disk", "off",
@@ -270,20 +273,22 @@ func parse(_ text: String) -> [P] {
     return p.count < 64 && Set(p).count > 2 ? p : []
 }
 
-func ask(_ kind: String) -> String {
-    "The centre of this photograph is a known point at a "
-    + kind.replacing("_", with: " ") + ", such as an emission source or a "
-    + "catalogue location. Trace the entire site that point belongs to. "
-    + "First locate its outer fence, perimeter roads or edge of worked "
-    + "ground. Then check all four sides for omitted yards, storage and "
-    + "utilities. Where a road divides the works, look for pipe racks, "
-    + "gantries or conveyors linking the blocks within that perimeter. "
-    + "Include both sides of internal roads. Follow the actual boundary "
-    + "around separately enclosed neighbours and unused land. Plan 4 to 8 "
-    + "main corners around the whole site before drawing. Cover all four "
-    + "sides. Skip minor jogs. Use a single straight L for each slope. "
-    + "Return only one clockwise SVG path from the upper left, absolute "
-    + "coordinates 0 to 1000 on both axes. M x y, H x, V y, L x y, Z."
+func ask(_ kind: String, _ source: String?) -> String {
+    "The hollow cyan ring marks an approximate "
+    + (marks[source ?? ""] ?? "catalogue location") + " at a "
+    + kind.replacing("_", with: " ")
+    + ". Trace the entire site that point belongs to. Ignore the ring "
+    + "when tracing the boundary. First locate its outer fence, perimeter"
+    + " roads or edge of worked ground. Then check all four sides for "
+    + "omitted yards, storage and utilities. Where a road divides the "
+    + "works, look for pipe racks, gantries or conveyors linking the "
+    + "blocks within that perimeter. Include both sides of internal "
+    + "roads. Follow the actual boundary around separately enclosed "
+    + "neighbours and unused land. Plan 4 to 8 main corners around the "
+    + "whole site before drawing. Cover all four sides. Skip minor jogs. "
+    + "Use a single straight L for each slope. Return only one clockwise "
+    + "SVG path from the upper left, absolute coordinates 0 to 1000 on "
+    + "both axes. M x y, H x, V y, L x y, Z."
 }
 
 func merc(_ lon: Double, _ lat: Double) -> P {
@@ -760,16 +765,29 @@ func loaded() async throws -> String {
 
 nonisolated(unsafe) var primed = env["PELICAN_PRIME"] == nil
 
-func draw(_ im: [G], _ kind: String, _ show: Show) async throws
+func draw(_ im: [G], _ kind: String, _ source: String?, _ at: P,
+          _ show: Show) async throws
     -> (String, [P]) {
-    let small = encode(picture(resize(im, 768)))
+    let clean = picture(resize(im, 768)), all = CGRect(x: 0, y: 0, width: 768,
+                                                       height: 768)
+    let small = encode(canvas(768) { c in
+        c.draw(clean, in: all)
+        let o = at * 0.75, ring = CGRect(x: o.x - 10.5, y: 757.5 - o.y,
+                                         width: 21, height: 21)
+        let cyan = CGColor(red: 0, green: 1, blue: 1, alpha: 1)
+        for (width, shade) in [(4.5, CGColor.black), (3, cyan)] {
+            c.setLineWidth(width)
+            c.setStrokeColor(shade)
+            c.strokeEllipse(in: ring)
+        }
+    }.makeImage()!)
     let image = small.base64EncodedString()
     let photo: [String: Any] = ["type": "image_url", "image_url": [
         "url": "data:image/jpeg;base64," + image]]
     let template = try await fetch(request("/apply-template", [
         "messages": [["role": "system", "content": guide],
                      ["role": "user", "content": [
-                        photo, ["type": "text", "text": ask(kind)]]]],
+                        photo, ["type": "text", "text": ask(kind, source)]]]],
         "reasoning_effort": "off",
         "chat_template_kwargs": ["enable_thinking": false]]))
     guard let raw = template["prompt"] as? String else {
@@ -811,6 +829,39 @@ func draw(_ im: [G], _ kind: String, _ show: Show) async throws
     return (path, parse(path))
 }
 
+func touches(_ p: [P]) -> Bool {
+    p.contains { pointwiseMin($0, 1000 - $0).min() < 25 }
+}
+
+func turned(_ p: P, _ degrees: Double) -> P {
+    let a = degrees * .pi / 180
+    return P(p.x * cos(a) - p.y * sin(a), -p.x * sin(a) - p.y * cos(a))
+}
+
+func pixel(_ m: P, _ v: [Double]) -> P {
+    let a = v[3] * .pi / 180, e = m.x - v[0], s = v[1] - m.y
+    return P(e * cos(a) + s * sin(a), s * cos(a) - e * sin(a)) * 1024 / v[2]
+        + 512
+}
+
+func reframe(_ p: [P], _ v: [Double], _ point: P, _ past: [Double],
+             _ least: Double) -> (P, Double)? {
+    let centre = P(v[0], v[1]), w = v[2]
+    if Set(p).count < 3 {
+        return past.count == 1 && w > 2 * least
+            ? (centre, max(w / 3, 2 * least)) : nil
+    }
+    if touches(p) {
+        return past.allSatisfy { $0 <= w } ? (centre, w * 2) : nil
+    }
+    let q = p.map { centre + turned(($0 * 1.024 - 512) * w / 1024, v[3]) }
+    let lo = q.reduce(q[0], pointwiseMin), hi = q.reduce(q[0], pointwiseMax)
+    let mid = (lo + hi) / 2, reach = (hi - lo).max()
+    let away = norm(pointwiseMax(pointwiseMax(lo - point, point - hi), .zero))
+    let next = max(2.2 * reach, 2.6 * norm(point - mid), least)
+    return away <= max(50, reach / 2) && next < 0.6 * w ? (mid, next) : nil
+}
+
 func feature(_ row: [String: String], _ model: String, _ show: Show)
     async throws -> [String: Any] {
     guard let lat = row["lat"].flatMap(Double.init),
@@ -818,25 +869,27 @@ func feature(_ row: [String: String], _ model: String, _ show: Show)
           let kind = row["kind"], let id = row["id"] else {
         throw Fail("Each site needs id, kind, lat and lon.")
     }
-    let centre = merc(lon, lat)
-    var width = size[kind] ?? 3000, last = 1.0, edge = false
-    var im = [G](), angle = 0.0, path = "", p = [P]()
+    let point = merc(lon, lat), scale = 1 / cos(lat * .pi / 180)
+    var centre = point, width = (size[kind] ?? 3000) * scale, view = [Double]()
+    var im = [G](), angle = 0.0, path = "", p = [P](), widths = [Double]()
     for step in 0..<3 {
         (im, angle) = try await frame(centre, width)
-        (path, p) = try await draw(im, kind, show)
-        let all = p.flatMap { [$0.x, $0.y] }
-        edge = !p.isEmpty && (all.min()! < 25 || all.max()! > 975)
-        let k = edge ? 2 : p.isEmpty || span(p) == 0 || span(p) >= 100 ? 1 : 0.5
-        if step == 2 || k == 1 || !(150...12000 ~= width * k)
-            || step > 0 && k != last { break }
-        (width, last) = (width * k, k)
+        view = [centre.x, centre.y, width, angle]
+        (path, p) = try await draw(im, kind, row["source"],
+                                 pixel(point, view), show)
+        widths.append(width)
+        guard step < 2, let next = reframe(p, view, point, widths,
+                                           500 * scale) else { break }
+        (centre, width) = next
     }
-    let ring = fitted(p, im), view = [centre.x, centre.y, width, angle]
+    let edge = touches(p)
+    let ring = fitted(p, im)
     let ok = simple(ring)
     return ["type": "Feature", "properties": [
         "id": id, "kind": kind, "lat": lat, "lon": lon, "model": model,
         "drawn": Date().formatted(.iso8601.year().month().day()),
-        "path": path, "edge": edge,
+        "path": path, "edge": edge, "draws": widths.count,
+        "width": (width / scale).rounded(),
         "outcome": ok ? edge ? "clipped" : "candidate"
             : path == none ? "abstained" : "invalid"],
             "geometry": ok ? ["type": "Polygon", "coordinates": [
@@ -905,7 +958,7 @@ func command(_ a: [String]) async throws {
         guard im.width == im.height else { throw Fail("Use a square image.") }
         let big = resize(planes(im), N)
         let (path, p) = a[0] == "fit" ? (a[2], parse(a[2]))
-            : try await draw(big, a[2], publish)
+            : try await draw(big, a[2], nil, P(512, 512), publish)
         print(json(["path": path,
                     "polygon": fitted(p, big).map { [$0.x, $0.y] }]))
     case ("batch", 3):
