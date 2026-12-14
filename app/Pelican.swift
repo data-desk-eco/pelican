@@ -764,7 +764,7 @@ func loaded() async throws -> String {
     return model?["id"] as? String ?? ""
 }
 
-nonisolated(unsafe) var primed = env["PELICAN_PRIME"] == nil
+nonisolated(unsafe) var primed = env["PELICAN_PRIME"] == "0"
 
 func draw(_ im: [G], _ kind: String, _ source: String?, _ at: P,
           _ show: Show) async throws

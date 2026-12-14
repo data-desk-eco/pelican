@@ -102,7 +102,9 @@ The menu bar shows activity from all clients of the local Sushi server.
 The CLI and the Python evaluation scripts also share the latest image and
 draft outline with the app. The preview stays in
 `~/.cache/pelican/live.json` until replaced. Set `PELICAN_PREVIEW=0`
-in their environment to disable preview writes. Other Sushi clients
+in their environment to disable preview writes. The first drawing of a
+process also sends the guide alone, so that the server keeps it and later
+drawings do not compute it again. Set `PELICAN_PRIME=0` to disable this. Other Sushi clients
 show activity only.
 
 The training labels cover 21 facility types: cement plant, chemical plant,
