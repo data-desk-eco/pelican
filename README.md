@@ -62,7 +62,7 @@ a time.
 
 ```sh
 git lfs pull
-dist/pelican serve dist/pelican-qwen4
+dist/pelican serve dist/qwen4-pelican
 ```
 
 Open the app, or use the CLI from a second terminal.
@@ -86,7 +86,7 @@ properties. A site with no outline has a null geometry.
 | Property | Meaning |
 |---|---|
 | `outcome` | `candidate`, `clipped` (the outline touches the edge of the widest view), `abstained` (no site found) or `invalid` |
-| `model` | The adapter and the runner version, for example `pelican-qwen4-0.1.1` |
+| `model` | The adapter and the runner version, for example `qwen4-pelican-0.1.2` |
 | `pack` | The model pack that the local server loaded |
 | `drawn` | The date of the drawing |
 | `path` | The SVG path of the last drawing |
